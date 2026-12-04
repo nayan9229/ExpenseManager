@@ -198,7 +198,16 @@ func TestGetRecognisesAPairedDevice(t *testing.T) {
 func TestGetIgnoresATamperedCookie(t *testing.T) {
 	srv := newServer(t)
 	cookie := sessionCookie(t, srv)
-	cookie.Value = cookie.Value[:len(cookie.Value)-2] + "xx"
+	// The signature's first character, swapped for another valid one: that
+	// always changes what the signature decodes to. Its last characters do
+	// not (the final one carries only four bits), which made this test fail
+	// about once in a thousand runs.
+	first := strings.LastIndex(cookie.Value, ".") + 1
+	swap := "A"
+	if cookie.Value[first] == 'A' {
+		swap = "B"
+	}
+	cookie.Value = cookie.Value[:first] + swap + cookie.Value[first+1:]
 
 	if getWithCookie(t, srv, cookie) {
 		t.Fatal("paired = true, want false with a tampered cookie")

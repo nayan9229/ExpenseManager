@@ -38,6 +38,7 @@ func TestAForgedStateIsRejected(t *testing.T) {
 	forgeries := map[string]string{
 		"signed with another secret": session.SignState([]byte("the-previous-secret-before-rotation"), reconnect, issuedAt.Add(10*time.Minute)),
 		"payload swapped":            base64.RawURLEncoding.EncodeToString(longLived) + "." + signature,
+		"signature tampered":         tampered(state),
 		"signature dropped":          body + ".",
 		"no signature part":          body,
 		"empty":                      "",
