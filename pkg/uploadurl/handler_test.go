@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nayan9229/ExpenseManager/pkg/googleclient"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
 	"github.com/nayan9229/ExpenseManager/pkg/session"
 	"github.com/nayan9229/ExpenseManager/pkg/uploadurl"
@@ -248,6 +250,24 @@ func TestAGoogleFailureIsReported(t *testing.T) {
 
 	if a.status != http.StatusBadGateway || a.body["code"] != "GOOGLE_ERROR" {
 		t.Errorf("got %d %s, want 502 GOOGLE_ERROR", a.status, a.raw)
+	}
+}
+
+func TestADeadGoogleConnectionIsReportedWithNothingFromGoogle(t *testing.T) {
+	f := newFixture(t)
+	// What the Receipt Store fails with in production: the Household's
+	// folder ID and Google's address wrapped around the disconnected error.
+	f.store.Err = fmt.Errorf(`drive: list "Receipts" under %s: Get "https://www.googleapis.com/drive/v3/files?q=parents": %w: oauth2: "invalid_grant" "Token has been expired or revoked."`, householdID, googleclient.ErrDisconnected)
+
+	a := post(t, f, jpegRequest())
+
+	if a.status != http.StatusBadGateway || a.body["code"] != "GOOGLE_DISCONNECTED" {
+		t.Fatalf("got %d %s, want 502 GOOGLE_DISCONNECTED", a.status, a.raw)
+	}
+	for _, leak := range []string{householdID, "http", "googleapis", "invalid_grant"} {
+		if strings.Contains(a.raw, leak) {
+			t.Errorf("body = %s, which must not contain %q", a.raw, leak)
+		}
 	}
 }
 

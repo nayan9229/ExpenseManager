@@ -13,6 +13,7 @@ import (
 
 	"github.com/nayan9229/ExpenseManager/pkg/deps"
 	"github.com/nayan9229/ExpenseManager/pkg/endpoint"
+	"github.com/nayan9229/ExpenseManager/pkg/googleerror"
 	"github.com/nayan9229/ExpenseManager/pkg/httpjson"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
 	"github.com/nayan9229/ExpenseManager/pkg/session"
@@ -152,6 +153,6 @@ func writeStoreError(w http.ResponseWriter, err error) {
 	case errors.Is(err, receiptstore.ErrNoThumbnail):
 		httpjson.WriteError(w, http.StatusNotFound, "NO_THUMBNAIL", "Google Drive has not made a preview of this Receipt yet")
 	default:
-		httpjson.WriteError(w, http.StatusBadGateway, "GOOGLE_ERROR", err.Error())
+		googleerror.Write(w, err)
 	}
 }

@@ -1,8 +1,10 @@
 # Setup & Deployment Guide: Google Cloud Console + Vercel
 
-This guide walks through connecting your **Expense Manager** Google Drive folder to your Vercel deployment using a permanent, non-expiring OAuth 2.0 Refresh Token.
+This guide walks through connecting your **Expense Manager** Google Drive folder to your Vercel deployment using a permanent, non-expiring OAuth 2.0 Refresh Token. That is the Household's first **Google Connection**. [Step 8](#step-8-reconnect-the-google-connection) covers **Reconnect**: how the Admin grants it again from the app if it ever dies.
 
-> **Faster:** `bash scripts/setup-wizard.sh` walks you through these same steps one screen at a time, writes `.env` and pushes every variable to Vercel. This page is the same procedure by hand. The full deploy, pairing and Ledger guide is [README.md](README.md).
+> **Faster:** `bash scripts/setup-wizard.sh` walks you through these same steps one screen at a time, writes `.env`, creates the store for the Google Connection and pushes every variable to Vercel. It is safe to re-run on a Household that is already set up: Enter keeps every saved value. This page is the same procedure by hand. The full deploy, pairing and Ledger guide is [README.md](README.md).
+>
+> **Upgrading a Household set up before Reconnect existed:** check 2.2 (consent screen published), then do 2.4 (return addresses) and the store in Step 6, and redeploy. Or re-run the wizard, which walks through exactly those.
 
 ---
 
@@ -28,7 +30,7 @@ This guide walks through connecting your **Expense Manager** Google Drive folder
    - **Google Sheets API**
 
 ### 2.2 Configure OAuth Consent Screen & Publish to Production
-> **Why this matters:** Google Cloud projects left in "Testing" mode automatically revoke refresh tokens every **7 days**. Publishing the app to "Production" makes your refresh token permanent. Because only you will ever use this OAuth screen once to generate the token, you do **not** need to submit for Google verification.
+> **Why this matters:** Google Cloud projects left in "Testing" mode automatically revoke refresh tokens every **7 days**, so the Google Connection would die every week, whether it came from Step 3 or from a Reconnect. Publishing the app to "Production" makes it permanent. Because only you will ever use this OAuth screen, you do **not** need to submit for Google verification. **Do not go on to Step 3 until the publishing status reads "In production"**; the wizard stops at this point until you confirm it.
 
 1. Go to **APIs & Services -> OAuth consent screen** (or **Google Auth Platform -> Audience**).
 2. Select **External** and click **Create**.
@@ -48,8 +50,24 @@ This guide walks through connecting your **Expense Manager** Google Drive folder
    ```text
    https://developers.google.com/oauthplayground
    ```
+   This one is for Step 3. The app's own two return addresses go on the same list (2.4); add them now if you already know your production domain.
 6. Click **Create**.
 7. Copy your **Client ID** (`GOOGLE_CLIENT_ID`) and **Client Secret** (`GOOGLE_CLIENT_SECRET`).
+
+### 2.4 Add the app's return addresses (for Reconnect)
+> **Why this matters:** during a Reconnect the Admin approves on Google's own screen and Google sends them back to the app. Google only sends anyone to an address listed on the OAuth client, so the app's two addresses must be on it: Production and localhost. Preview deployments get none on purpose; Reconnect is not offered there.
+
+1. Find your production domain: it is the address the Household opens the app at, and `vercel project ls` lists it as the **Latest Production URL**. A new project has none until its first deploy (Step 6); come back here after it.
+2. Go to **APIs & Services -> Credentials** (or **Google Auth Platform -> Clients**) and click the client **`Expense Manager Web Client`**.
+3. Under **Authorized redirect URIs**, leave `https://developers.google.com/oauthplayground` in place, click **+ Add URI** and paste the Production address, with your own domain and no trailing slash:
+   ```text
+   https://<your production domain>/api/google-connection
+   ```
+4. Click **+ Add URI** again and paste the localhost address exactly:
+   ```text
+   http://localhost:3000/api/google-connection
+   ```
+5. Click **Save**. Google can take from a few minutes to a few hours to apply the change.
 
 ---
 
@@ -102,6 +120,7 @@ This guide walks through connecting your **Expense Manager** Google Drive folder
    FAMILY_ACCESS_CODE="choose-a-secret-family-passphrase"
    JWT_SECRET="generate-a-random-32-char-secret-string"
    ```
+   Leave `BLOB_STORE_ID` out of `.env` (or blank): it belongs to the deployed app. On localhost a Reconnect is saved to `.google-connection.local.json` in the project root (git-ignored), so a Reconnect on localhost does not affect Production.
 2. Run `vercel dev --listen 3000`, open http://localhost:3000 and pair with the Access Code. The first paired device runs Bootstrap by itself: it creates the `Receipts` folder and the `Expenses_Database` Ledger (four tabs, headers, seven Categories and an `admin` Member) inside your folder. There is nothing to run by hand, and running it again changes nothing. To watch it directly: `curl -c jar -X POST -H 'Content-Type: application/json' -d '{"accessCode":"..."}' http://localhost:3000/api/pair && curl -b jar -X POST http://localhost:3000/api/bootstrap`.
 3. Open the Ledger (the app links to it from the Member picker) and set the Admin's PIN: Members tab, `PIN_Code` cell of the `admin` row, four digits. Optionally copy the Ledger's ID from its URL into `GOOGLE_SHEET_ID` so the functions skip the folder lookup.
 
@@ -109,7 +128,25 @@ This guide walks through connecting your **Expense Manager** Google Drive folder
 
 ## Step 6: Deploy to Vercel
 
-Follow [README.md, "Deploy to Vercel"](README.md#deploy-to-vercel). In short: `vercel link --yes --project family-expenses`, add **every** variable of [README.md, "Environment variables"](README.md#environment-variables) (`FAMILY_ACCESS_CODE`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_DRIVE_FOLDER_ID`, `GOOGLE_SHEET_ID` if used, `GEMINI_API_KEY`, `GEMINI_MODEL`) to **both Production and Preview**, then `vercel deploy --prod`. A variable added after a deploy needs a new deploy.
+Follow [README.md, "Deploy to Vercel"](README.md#deploy-to-vercel). In short: `vercel link --yes --project family-expenses`, add **every** variable of [README.md, "Environment variables"](README.md#environment-variables) (`FAMILY_ACCESS_CODE`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_DRIVE_FOLDER_ID`, `GOOGLE_SHEET_ID` if used, `GEMINI_API_KEY`, `GEMINI_MODEL`; not `BLOB_STORE_ID`, which Vercel sets) to **both Production and Preview**, create the store for the Google Connection (below), then `vercel deploy --prod`. A variable added after a deploy needs a new deploy.
+
+**The store for the Google Connection.** A Reconnect saves the new Google Connection in a private Vercel Blob store connected to the project. Create and connect it once, from the linked project folder, with Vercel CLI 68.6.0 or newer (`npx vercel@latest` in place of `vercel` works):
+
+```sh
+vercel storage status    # a google-connection row already? Then skip the next two lines.
+vercel storage create google-connection --type blob --access private --region bom1
+vercel storage connect google-connection --environment production --environment preview --yes
+vercel storage status
+```
+
+Check the last command's row for `google-connection`. It must show `production, preview`, read `oidc (no static credentials)` and list `BLOB_STORE_ID`. If it does not, run `vercel storage update google-connection --auth oidc --environment production --environment preview --yes` and check again.
+
+- Do **not** use `vercel blob create-store ... --yes`. It connects the store with a long-lived static credential (`BLOB_READ_WRITE_TOKEN`) and sets no `BLOB_STORE_ID`.
+- Pass `--region bom1` (the region the functions run in). It defaults to `iad1` and cannot be changed later.
+- Vercel sets `BLOB_STORE_ID` on Production and Preview by itself. It is the store's identifier, **not a secret**, and you never type it anywhere. Vercel also adds `BLOB_WEBHOOK_PUBLIC_KEY`; the app does not use it.
+- Without the store the app still works on `GOOGLE_REFRESH_TOKEN` and simply offers no Reconnect.
+
+After the first deploy, add the Production return address (2.4) if you could not do it earlier.
 
 ---
 
@@ -122,3 +159,42 @@ Follow [README.md, "First pairing"](README.md#first-pairing). In short:
 3. In Admin Mode tap **Pair a device**: a QR code and a Pair Code.
    - **Android (Chrome):** scan the QR (it pairs at once); then tap **Install the app** when the app offers it, or Chrome's menu `⋮` -> **Install app / Add to Home screen**.
    - **iPhone/iPad:** in Safari tap **Share** -> **Add to Home Screen** -> **Add**, open **Expenses** from the Home Screen and **type the Pair Code** there (a QR scanned with the camera pairs Safari only, not the Home Screen app).
+
+---
+
+## Step 8: Reconnect the Google Connection
+
+The **Google Connection** is the Household's standing permission to act as your Google account. It can die even when everything above was done right: you remove the app's access in your Google account, change your Google password, or it goes unused for six months. Admin Mode then says in one plain sentence that Google is disconnected. Parents and kids see one line asking them to tell you, and keep logging; their Expenses and Receipts wait on the phone and Sync by themselves afterwards.
+
+### 8.1 Reconnect from the app
+1. Open **Admin Mode**. Tap **Reconnect Google** on the disconnected message, or **Reconnect** on the **Google Connection** row beside the Ledger link. That row is always there and shows the connected account's email, so you can rehearse this while everything works.
+2. On Google's own account chooser, pick the Google account that **owns the `Expense Manager` folder**.
+3. Google shows **"Google hasn't verified this app"**. This is expected: the app is your own Google Cloud project, published without Google's verification because only you ever approve it (2.2). Tap **Advanced** -> **Go to Family Expense Manager (unsafe)** -> allow both permissions.
+4. Google sends you back to the app, which names the account now connected. Every paired device works again within seconds. No computer, no pasting, no redeploy.
+
+If Google's screen finished in a separate browser window (an iPhone Home Screen app may do this), that window says Google is reconnected; go back to the app.
+
+### 8.2 Who can Reconnect: the folder's owner, in My Drive
+- Only the Google account that **owns** the Household's folder can Reconnect. Any other account is refused and nothing changes, including a Member on a paired phone and someone you shared the folder with as an editor. Cancelling on Google's screen also changes nothing.
+- The folder must be in your own **My Drive**. A folder inside a **Shared Drive is not supported**: it has no owner, so Reconnect is always refused. Such a Household keeps working on `GOOGLE_REFRESH_TOKEN` (Step 3).
+
+### 8.3 Which Google Connection the app uses
+1. The **stored Google Connection**, saved by the last Reconnect, first.
+2. The **`GOOGLE_REFRESH_TOKEN` environment variable** (Step 3) as the fallback: when nothing is stored yet, the store cannot be read, or Google rejects the stored one.
+
+The app works while either is alive. Where Reconnect is offered:
+
+| Where | Reconnect | Stored in |
+|---|---|---|
+| Production | yes | the private Blob store (Step 6), shared with Preview |
+| localhost (`vercel dev --listen 3000`) | yes | `.google-connection.local.json`; **does not affect Production** |
+| Preview deployments | **not offered** (their addresses are not registered at Google, 2.4) | reads the one stored from Production |
+| A deployment without the store (`BLOB_STORE_ID` absent) | not offered | nothing stored; the environment variable only |
+
+### 8.4 The way out when the button cannot be reached
+Reconnect is in Admin Mode, and Admin Mode needs the Members saved on your phone. If the Google Connection is dead **and** your phone has no saved Members (newly paired, or its app data was cleared), the app stops at "Could not load the Household" and there is no button to tap. Then:
+
+1. **Re-run the wizard:** `bash scripts/setup-wizard.sh`. Press Enter to keep every saved value, mint a new `GOOGLE_REFRESH_TOKEN` at that stage (Step 3 by hand) and let the last stage push it to Vercel Production and Preview.
+2. **Redeploy:** `vercel deploy --prod`.
+
+The app is then back on the environment variable, the Members load, and Reconnect is available in Admin Mode again.
