@@ -89,28 +89,26 @@ func localFileStore() (Store, bool) {
 
 // localDevelopment reports whether this is a developer's machine. It takes
 // a positive sign of it: a host that says nothing (`go test`, anything
-// unknown) is not one, and Production and Preview never are.
+// unknown) is not one.
 //
-// VERCEL_ENV decides when it is set: `development` is local development,
-// `production` and `preview` are not. But `vercel dev` (CLI 65.0.0 and
-// 68.6.0, read in its source) sets VERCEL_ENV=development for the front
-// end's dev command only. A function it starts gets the developer's shell
-// environment plus what .env holds, so with a .env file, which is how this
-// app is run locally, it has VERCEL_ENV only if the developer wrote it
-// there. What every Go function it starts does get is VERCEL_DEV_PORT_FILE,
-// from the Go builder (@vercel/go 24.0.0, startDevServer), which no
-// deployment has. That is the sign used when VERCEL_ENV is not set. (On a
-// machine where the builder's port pipe fails, it removes the variable
-// again; VERCEL_ENV=development in .env is the way there.)
+// The first sign is VERCEL_DEV_PORT_FILE, which the Go builder's dev server
+// (@vercel/go 24.0.0, startDevServer) gives every Go function `vercel dev`
+// starts and which no deployment has. It outranks VERCEL_ENV, because under
+// `vercel dev` (CLI 65.0.0 and 68.6.0, read in its source) a function's
+// VERCEL_ENV is whatever the developer's shell and .env hold: nothing as a
+// rule, but `production` or `preview` once the deployed app's variables have
+// been pulled into .env, and those must not send a developer's machine to
+// the Household's Blob store.
+//
+// The second is VERCEL_ENV=development, Vercel's own name for local
+// development. It is the manual switch for a machine where the first sign is
+// missing: the dev server removes the variable again when its port pipe
+// fails, and a developer there writes VERCEL_ENV=development in .env.
 func localDevelopment() bool {
-	switch strings.TrimSpace(os.Getenv("VERCEL_ENV")) {
-	case "development":
+	if os.Getenv("VERCEL_DEV_PORT_FILE") != "" {
 		return true
-	case "":
-		return os.Getenv("VERCEL_DEV_PORT_FILE") != ""
-	default:
-		return false
 	}
+	return strings.TrimSpace(os.Getenv("VERCEL_ENV")) == "development"
 }
 
 // checkoutRoot returns the nearest directory at or above the working

@@ -102,8 +102,11 @@ func fromEnv(r *http.Request) (Service, error) {
 		Connections: d.Connections,
 		FolderID:    d.FolderID,
 		// Vercel sets VERCEL_ENV on every deployment; anything but a Preview
-		// (Production, or localhost where it is unset) may Reconnect.
-		Preview: os.Getenv("VERCEL_ENV") == "preview",
+		// (Production, or localhost) may Reconnect. On localhost the
+		// variable is whatever the developer's .env holds, `preview`
+		// included once a deployment's variables have been pulled, so the
+		// local file having been chosen is what says "not a deployment".
+		Preview: os.Getenv("VERCEL_ENV") == "preview" && d.Connections.Kind != connectionstore.LocalFile,
 	}, nil
 }
 

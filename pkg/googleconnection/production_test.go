@@ -68,6 +68,16 @@ type googleStandIn struct {
 	// revoked is the Admin having removed the app's access at Google: no
 	// refresh token is accepted any more and no access token either.
 	revoked bool
+	// others are the hosts, Google's apart, that requests were sent to.
+	others []string
+}
+
+// otherHosts returns the hosts beyond Google that requests were sent to: a
+// Blob store's, if the wiring reached for one.
+func (g *googleStandIn) otherHosts() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string(nil), g.others...)
 }
 
 // revoke removes the app's access, as the Admin can in their Google account.
@@ -110,6 +120,8 @@ func (g *googleStandIn) RoundTrip(req *http.Request) (*http.Response, error) {
 	case req.URL.Host == "www.googleapis.com" && strings.HasPrefix(req.URL.Path, "/drive/v3/files/"):
 		g.foldersSeen = append(g.foldersSeen, strings.TrimPrefix(req.URL.Path, "/drive/v3/files/"))
 		status, body = http.StatusOK, `{"ownedByMe":true}`
+	default:
+		g.others = append(g.others, req.URL.Host)
 	}
 	rec := httptest.NewRecorder()
 	rec.Header().Set("Content-Type", "application/json")
@@ -120,21 +132,66 @@ func (g *googleStandIn) RoundTrip(req *http.Request) (*http.Response, error) {
 	return res, nil
 }
 
+// underVercelDev makes this a function `vercel dev` started, and returns the
+// checkout it runs in: the Go dev server's own variable is set, and the
+// working directory is somewhere under a checkout, which is found by its
+// vercel.json. vercelEnv and blobStoreID are what the developer's .env holds
+// ("" for a line that is not there).
+func underVercelDev(t *testing.T, vercelEnv, blobStoreID string) (checkout string) {
+	t.Helper()
+	t.Setenv("VERCEL_ENV", vercelEnv)
+	t.Setenv("BLOB_STORE_ID", blobStoreID)
+	t.Setenv("VERCEL_DEV_PORT_FILE", "/dev/null")
+	checkout = t.TempDir()
+	if err := os.WriteFile(filepath.Join(checkout, "vercel.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(checkout)
+	return checkout
+}
+
+// A developer who has pulled the deployed app's variables into .env runs
+// every local function with the Household's BLOB_STORE_ID and
+// VERCEL_ENV=production or preview. Localhost stays localhost: the local
+// file, never the Blob store, and Reconnect on offer.
+func TestOnLocalhostThePulledVariablesOfADeploymentChangeNothing(t *testing.T) {
+	for _, pulled := range []string{"production", "preview"} {
+		t.Run(pulled, func(t *testing.T) {
+			googleConfigured(t, "1//env-refresh-for-the-pulled-"+pulled+"-wiring-test")
+			checkout := underVercelDev(t, pulled, "store_TheHouseholdsOwn")
+			google := standInForGoogle(t)
+			srv := production(t)
+			pulledIdentity := func(r *http.Request) { r.Header.Set("x-vercel-oidc-token", "an-identity-from-vercel-env-pull") }
+
+			status := sendTo(t, srv, http.MethodGet, "", pulledIdentity, paired(t))
+			started := sendTo(t, srv, http.MethodPost, "", pulledIdentity, paired(t))
+			consent, _ := url.Parse(fmt.Sprint(started.body["url"]))
+			back := url.Values{"code": {"4/0CodeFromTheWiringTest"}, "state": {consent.Query().Get("state")}}
+			location := sendTo(t, srv, http.MethodGet, back.Encode(), pulledIdentity).header.Get("Location")
+
+			want := map[string]any{"connected": true, "email": "admin@example.com", "canReconnect": true}
+			if status.status != http.StatusOK || !reflect.DeepEqual(status.body, want) {
+				t.Errorf("status = %d body = %s, want 200 %v", status.status, status.raw, want)
+			}
+			if started.status != http.StatusOK || location != "/?google=reconnected" {
+				t.Errorf("start: status = %d; redirected to %q; want 200 and /?google=reconnected", started.status, location)
+			}
+			if _, err := os.Stat(filepath.Join(checkout, ".google-connection.local.json")); err != nil {
+				t.Errorf("the local Connection Store: %v, want the Reconnect saved to the local file", err)
+			}
+			if hosts := google.otherHosts(); len(hosts) != 0 {
+				t.Errorf("requests were sent to %v, want none beyond Google: the Blob store must stay out of reach", hosts)
+			}
+		})
+	}
+}
+
 // The production wiring end to end, as `vercel dev` runs it on localhost:
 // the real consent adapter, the real connection resolver and the local-file
 // Connection Store, with only Google replaced.
 func TestTheProductionWiringReconnectsOnLocalhost(t *testing.T) {
 	googleConfigured(t, "1//env-refresh-for-the-localhost-wiring-test")
-	t.Setenv("BLOB_STORE_ID", "")
-	// What `vercel dev` gives a Go function, and where it runs it: somewhere
-	// under the checkout, which is found by its vercel.json.
-	t.Setenv("VERCEL_ENV", "")
-	t.Setenv("VERCEL_DEV_PORT_FILE", "/dev/null")
-	checkout := t.TempDir()
-	if err := os.WriteFile(filepath.Join(checkout, "vercel.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(checkout)
+	checkout := underVercelDev(t, "", "")
 	google := standInForGoogle(t)
 	srv := production(t)
 	localhost := func(r *http.Request) {

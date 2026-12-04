@@ -25,8 +25,14 @@ const blobPathname = "google-connection.json"
 // deployment (its `## Answer`); the write is not a documented API.
 //
 // It holds no credential. Each call presents the one its context carries
-// (CredentialFrom): the function's short-lived Vercel OIDC token, which is
-// only handed over on the request it arrived with.
+// (CredentialFrom) and no other: the function's short-lived Vercel OIDC
+// token, which Vercel hands over on the request it arrived with (ticket 01:
+// the `x-vercel-oidc-token` header is the only place the Go runtime is given
+// it). It is read on every call and never kept, so a renewed token is picked
+// up as soon as Vercel sends one. The VERCEL_OIDC_TOKEN environment variable
+// is deliberately not consulted: it is empty in a deployed Go function, and
+// set on a developer's machine by `vercel env pull`, which is exactly where
+// the Household's store must stay out of reach.
 type blob struct {
 	// storeID is BLOB_STORE_ID without its `store_` prefix.
 	storeID string
@@ -126,7 +132,7 @@ var errNoCredential = errors.New("the request carried no credential for the Blob
 // error bodies never go into an error or a log, in case one echoes what it
 // was sent.
 func (b *blob) send(ctx context.Context, timeout time.Duration, method, address string, body []byte, headers map[string]string) (int, []byte, error) {
-	credential := credentialFor(ctx)
+	credential := strings.TrimSpace(CredentialFrom(ctx))
 	if credential == "" {
 		return 0, nil, errNoCredential
 	}
@@ -156,18 +162,6 @@ func (b *blob) send(ctx context.Context, timeout time.Duration, method, address 
 // fields; nothing Vercel sends back here comes near this.
 const maxBlobAnswer = 64 << 10
 
-// credentialFor is the credential for this one call: the one the request
-// brought (ticket 01: the `x-vercel-oidc-token` header is the only place
-// the Go runtime is given it), else VERCEL_OIDC_TOKEN, where Vercel
-// documents it and where ticket 01 found it empty. Read on every call and
-// never kept, so a renewed token is picked up as soon as Vercel sends one.
-func credentialFor(ctx context.Context) string {
-	if credential := strings.TrimSpace(CredentialFrom(ctx)); credential != "" {
-		return credential
-	}
-	return strings.TrimSpace(os.Getenv("VERCEL_OIDC_TOKEN"))
-}
-
 // writeURL is where the object is written. The write API is one host for
 // every store (the store is named in a header) and takes the pathname,
 // escaped, in the query; the slash before `?` is part of it (ticket 01).
@@ -187,12 +181,13 @@ func (b *blob) readURL() string {
 // when the deployment has none), and whether there is one.
 //
 // There is one only where Vercel says this is Production or Preview
-// (VERCEL_ENV, which Vercel sets on every deployment) and a store has been
-// connected. That holds by itself, whatever the local-file branch decides:
-// `vercel dev` (development), `go test` and any host that sets nothing never
-// reach the Household's store, even with its identifier pulled into .env.
+// (VERCEL_ENV, which Vercel sets on every deployment), a store has been
+// connected, and nothing says this is a developer's machine. That holds by
+// itself, whatever FromEnv decides before asking: `vercel dev`, `go test`
+// and any host that sets nothing never reach the Household's store, even
+// with the deployed app's variables pulled into .env.
 func blobStore(storeID string) (Store, bool) {
-	if storeID == "" {
+	if storeID == "" || localDevelopment() {
 		return nil, false
 	}
 	switch strings.TrimSpace(os.Getenv("VERCEL_ENV")) {

@@ -315,7 +315,6 @@ func TestAWriteTheBlobStoreRefusesIsAnError(t *testing.T) {
 // nothing Vercel would accept, so it fails here, without spending one of
 // the plan's Blob operations on a certain 403.
 func TestWithoutACredentialNothingIsSentToTheBlobStore(t *testing.T) {
-	t.Setenv("VERCEL_OIDC_TOKEN", "")
 	store, fake := blobOnFake(t)
 	fake.objects["google-connection.json"] = storedObject
 
@@ -330,24 +329,29 @@ func TestWithoutACredentialNothingIsSentToTheBlobStore(t *testing.T) {
 	}
 }
 
-// Vercel documents VERCEL_OIDC_TOKEN as the other place a function finds
-// its identity. Ticket 01 found it empty in the Go runtime, and says to
-// keep it as the fallback for the day that changes.
-func TestTheEnvironmentsCredentialIsUsedOnlyWhenTheRequestCarriedNone(t *testing.T) {
+// Vercel documents VERCEL_OIDC_TOKEN as another place a function finds its
+// identity. Ticket 01 found it empty in the Go runtime; where it is not
+// empty is a developer's machine, because `vercel env pull` writes one into
+// the file it makes. An identity found there must never open the Household's
+// store: the request's own is the only one presented.
+func TestAnIdentityInTheEnvironmentIsNeverPresentedToTheBlobStore(t *testing.T) {
 	t.Setenv("VERCEL_OIDC_TOKEN", "eyJ.environment.oidc-not-real")
 
-	t.Run("no credential on the request", func(t *testing.T) {
+	t.Run("no identity on the request", func(t *testing.T) {
 		store, fake := blobOnFake(t)
+		fake.objects["google-connection.json"] = storedObject
 
-		if _, _, err := store.Load(t.Context()); err != nil {
-			t.Fatalf("Load: %v", err)
+		_, found, loadErr := store.Load(t.Context())
+		saveErr := store.Save(t.Context(), storedConnection())
+
+		if loadErr == nil || saveErr == nil || found {
+			t.Errorf("Load = %v, %v; Save = %v; want two errors and nothing found", found, loadErr, saveErr)
 		}
-
-		if auth := fake.only(t).header.Get("Authorization"); auth != "Bearer eyJ.environment.oidc-not-real" {
-			t.Errorf("Authorization = %q, want the environment's credential", auth)
+		if len(fake.requests) != 0 {
+			t.Errorf("the store received %d requests, want none: %+v", len(fake.requests), fake.requests)
 		}
 	})
-	t.Run("a credential on the request", func(t *testing.T) {
+	t.Run("an identity on the request", func(t *testing.T) {
 		store, fake := blobOnFake(t)
 
 		if err := store.Save(withCredential(t), storedConnection()); err != nil {
@@ -355,7 +359,7 @@ func TestTheEnvironmentsCredentialIsUsedOnlyWhenTheRequestCarriedNone(t *testing
 		}
 
 		if auth := fake.only(t).header.Get("Authorization"); auth != "Bearer "+testCredential {
-			t.Errorf("Authorization = %q, want the request's credential", auth)
+			t.Errorf("Authorization = %q, want the request's own", auth)
 		}
 	})
 }

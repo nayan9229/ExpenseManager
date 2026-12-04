@@ -448,6 +448,13 @@ repository root (git-ignored) and never reads or writes the Blob store, so a
 Reconnect on localhost does not affect Production. Delete the file and the
 local server is back on `GOOGLE_REFRESH_TOKEN` from `.env`.
 
+Under `vercel dev` this is automatic: the functions it starts use the local
+file whatever `.env` holds, including a `BLOB_STORE_ID` or a
+`VERCEL_ENV=production` line copied from `vercel env pull`. Where the local
+server offers no Reconnect (a machine on which the Go dev server cannot hand
+its functions `VERCEL_DEV_PORT_FILE`, the sign the app looks for), add
+`VERCEL_ENV=development` to `.env`: that line is the manual switch.
+
 Four traps, all already handled in the repository; keep them that way:
 
 1. **Vite must listen on `$PORT`.** `vercel dev` starts `npm run dev` and waits
