@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nayan9229/ExpenseManager/pkg/connectionstore"
 	"github.com/nayan9229/ExpenseManager/pkg/httpjson"
 	"github.com/nayan9229/ExpenseManager/pkg/session"
 )
@@ -44,6 +45,23 @@ func methodList(methods []string) string {
 	return strings.Join(methods[:len(methods)-1], ", ") + " and " + methods[len(methods)-1]
 }
 
+// WithStoreCredential returns r with the function's own short-lived Vercel
+// identity in its context (connectionstore.WithCredential), which is what
+// the Blob Connection Store authenticates with. Vercel hands it over on the
+// `x-vercel-oidc-token` request header and nowhere else, so it has to be
+// taken from every request before the function's seams are built. A request
+// without the header (local development) is returned as it came.
+//
+// Production applies it; a function that cannot use Production calls it
+// itself. The value is a secret: never log it or put it in an answer.
+func WithStoreCredential(r *http.Request) *http.Request {
+	credential := r.Header.Get("x-vercel-oidc-token")
+	if credential == "" {
+		return r
+	}
+	return r.WithContext(connectionstore.WithCredential(r.Context(), credential))
+}
+
 // Production is the entry point a function's package exports: Session,
 // method, then build reads the environment and returns the handler that
 // does the work for this one request.
@@ -52,6 +70,7 @@ func (f Function) Production(build func(r *http.Request) (http.HandlerFunc, erro
 		if f.RejectMethod(w, r) {
 			return
 		}
+		r = WithStoreCredential(r)
 		serve, err := build(r)
 		if err != nil {
 			httpjson.WriteError(w, http.StatusInternalServerError, "SERVER_MISCONFIGURED", err.Error())
