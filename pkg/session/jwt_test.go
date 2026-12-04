@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +45,37 @@ func TestAnExpiredSessionIsRejected(t *testing.T) {
 	_, err = session.Verify(secret, token, expiresAt.Add(time.Second))
 	if !errors.Is(err, session.ErrExpired) {
 		t.Fatalf("Verify after exp: err = %v, want ErrExpired", err)
+	}
+}
+
+// tampered returns token (a Session or a state) with its signature changed:
+// the signature's first character is swapped for another valid one. That
+// character carries six bits of the signature's first byte, so what the
+// signature decodes to always differs. Changing its last characters does
+// not always: the final character carries only four bits, so two different
+// endings can decode to the same bytes, and about one token in a thousand
+// would come out still valid.
+func tampered(token string) string {
+	first := strings.LastIndex(token, ".") + 1
+	swap := "A"
+	if token[first] == 'A' {
+		swap = "B"
+	}
+	return token[:first] + swap + token[first+1:]
+}
+
+// Whatever the signature happens to be, changing it must be noticed. Five
+// thousand Sessions are enough to meet every way a signature can end.
+func TestATamperedSignatureIsRejectedWhateverTheSignatureIs(t *testing.T) {
+	for device := range 5000 {
+		token, err := session.Sign(secret, session.Claims{DeviceID: fmt.Sprintf("dev-%d", device), IssuedAt: issuedAt.Unix(), ExpiresAt: expiresAt.Unix()})
+		if err != nil {
+			t.Fatalf("Sign: %v", err)
+		}
+
+		if _, err := session.Verify(secret, tampered(token), issuedAt.Add(time.Hour)); !errors.Is(err, session.ErrInvalid) {
+			t.Fatalf("Verify tampered %q: err = %v, want ErrInvalid", token, err)
+		}
 	}
 }
 

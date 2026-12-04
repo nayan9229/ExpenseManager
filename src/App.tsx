@@ -1,4 +1,4 @@
-import { CircleDashed, Mic, RefreshCw, TriangleAlert } from 'lucide-react'
+import { Check, CircleCheck, CircleDashed, Info, Mic, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from './components/Button'
 import type { VoiceResult } from './components/VoiceEntry'
@@ -9,7 +9,9 @@ import { takePairToken } from './lib/installPrompt'
 import { backgroundTimer, memberAfterAdmin, startingMember } from './lib/adminLock'
 import { monthOf, type Month } from './lib/month'
 import type { ExpenseDraft } from './lib/quickExpense'
+import { reconnectOutcomeMessage, type ReconnectOutcome } from './lib/googleConnection'
 import { queryClient, readModelKey, useReadModel } from './lib/readModel'
+import { afterReconnect, landedReconnectOutcome, useGoogleConnection } from './lib/reconnect'
 import { AdminMode } from './screens/AdminMode'
 import { Gatekeeper } from './screens/Gatekeeper'
 import { PairDevice } from './screens/PairDevice'
@@ -55,23 +57,78 @@ export default function App() {
     void check()
   }, [check])
 
-  switch (boot.status) {
-    case 'checking':
-      return <Splash label="Opening…" />
-    case 'unpaired':
-      return <Gatekeeper onPaired={() => setBoot({ status: 'paired' })} />
-    case 'paired':
-      return <PairedApp onUnpaired={() => setBoot({ status: 'unpaired' })} />
-    case 'unreachable':
-      return (
-        <Unreachable
-          onRetry={() => {
-            setBoot({ status: 'checking' })
-            void check()
-          }}
-        />
-      )
+  // Back from Google's screen: say how the Reconnect ended, above whatever
+  // this device shows. That can be the Gatekeeper: an iPhone's Home Screen
+  // app may finish Google's screen in a browser window that is not paired.
+  const [reconnect, setReconnect] = useState<ReconnectOutcome | null>(() => landedReconnectOutcome())
+
+  const screen = () => {
+    switch (boot.status) {
+      case 'checking':
+        return <Splash label="Opening…" />
+      case 'unpaired':
+        return <Gatekeeper onPaired={() => setBoot({ status: 'paired' })} />
+      case 'paired':
+        return <PairedApp onUnpaired={() => setBoot({ status: 'unpaired' })} />
+      case 'unreachable':
+        return (
+          <Unreachable
+            onRetry={() => {
+              setBoot({ status: 'checking' })
+              void check()
+            }}
+          />
+        )
+    }
   }
+
+  return (
+    <>
+      {/* Whether this device is paired decides the words, so it waits until that is known. */}
+      {reconnect && (boot.status === 'paired' || boot.status === 'unpaired') && (
+        <ReconnectNotice outcome={reconnect} paired={boot.status === 'paired'} onDismiss={() => setReconnect(null)} />
+      )}
+      {screen()}
+    </>
+  )
+}
+
+const noticeLook = {
+  good: { role: 'status', icon: CircleCheck, color: 'text-olive-sage' },
+  plain: { role: 'status', icon: Info, color: 'text-brass' },
+  bad: { role: 'alert', icon: TriangleAlert, color: 'text-terracotta' },
+} as const
+
+/**
+ * How the Reconnect this page came back from ended (spec user stories 15,
+ * 16, 19, 21 to 24). On a paired device a success names the Google account
+ * once the status call has returned it, reloads the read model and nudges
+ * the Offline Queue. It offers no Reconnect action: that is Admin Mode's.
+ */
+function ReconnectNotice({ outcome, paired, onDismiss }: { outcome: ReconnectOutcome; paired: boolean; onDismiss: () => void }) {
+  const reconnected = paired && outcome === 'reconnected'
+  const { check } = useGoogleConnection({ enabled: reconnected })
+  const email = check.state === 'known' && check.status.connected ? check.status.email : null
+  const message = reconnectOutcomeMessage(outcome, { paired, email })
+  const look = noticeLook[message.tone]
+
+  useEffect(() => {
+    if (reconnected) void afterReconnect()
+  }, [reconnected])
+
+  return (
+    <div className="mx-auto w-full max-w-md px-5 pt-5">
+      <section role={look.role} className="flex flex-col gap-4 rounded-3xl border-4 border-sand bg-warm-white p-5">
+        <p className="flex items-start gap-3 text-lg">
+          <look.icon aria-hidden="true" className={`mt-0.5 size-7 shrink-0 ${look.color}`} />
+          <span className="min-w-0 break-words">{message.text}</span>
+        </p>
+        <Button icon={Check} variant="secondary" onClick={onDismiss} className="w-full">
+          OK
+        </Button>
+      </section>
+    </div>
+  )
 }
 
 type View =
@@ -240,6 +297,7 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
       members={model.data.members}
       categories={model.data.categories}
       expenses={model.data.expenses}
+      loadError={model.error}
       justSaved={view.justSaved}
       justDeleted={view.justDeleted}
       onScanReceipt={() => setView({ kind: 'scanReceipt' })}

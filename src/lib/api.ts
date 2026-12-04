@@ -362,3 +362,62 @@ export async function deleteExpense(id: string, fetchImpl: typeof fetch = fetch)
   })
   return readJson<Expense>(res)
 }
+
+/**
+ * What the `google-connection` function reports (GLOSSARY: Google
+ * Connection): whether the Household's Google Connection is alive, the
+ * Google account it acts as, and whether this deployment can Reconnect
+ * (not a Preview deployment, and one given somewhere to store it).
+ */
+export type GoogleConnectionStatus = {
+  connected: boolean
+  /** The connected Google account; null when disconnected or not known. */
+  email: string | null
+  canReconnect: boolean
+}
+
+/** Asks `google-connection` for the status of the Household's Google Connection. */
+export async function getGoogleConnection(fetchImpl: typeof fetch = fetch): Promise<GoogleConnectionStatus> {
+  const res = await fetchImpl('/api/google-connection', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+  })
+  const body = await readJson<Partial<Record<keyof GoogleConnectionStatus, unknown>>>(res)
+  // A half answer must not read as "disconnected": that would send the Admin to Reconnect for nothing.
+  if (typeof body.connected !== 'boolean' || typeof body.canReconnect !== 'boolean') {
+    throw new ApiError(res.status, 'BAD_RESPONSE', 'The server did not say whether Google is connected', body)
+  }
+  return {
+    connected: body.connected,
+    email: typeof body.email === 'string' && body.email !== '' ? body.email : null,
+    canReconnect: body.canReconnect,
+  }
+}
+
+/**
+ * Starts a Reconnect: asks `google-connection` for the address of Google's
+ * consent screen, for the whole window to navigate to. A deployment that
+ * cannot Reconnect rejects with `RECONNECT_UNAVAILABLE` (409).
+ */
+export async function startReconnect(fetchImpl: typeof fetch = fetch): Promise<string> {
+  const res = await fetchImpl('/api/google-connection', {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+  })
+  const body = await readJson<{ url?: unknown }>(res)
+  if (typeof body.url !== 'string' || !isWebAddress(body.url)) {
+    throw new ApiError(res.status, 'BAD_RESPONSE', 'The server sent no address for Google', body)
+  }
+  return body.url
+}
+
+/** A whole `http(s)` address: the only thing the window is ever sent to. */
+function isWebAddress(value: string): boolean {
+  try {
+    return ['https:', 'http:'].includes(new URL(value).protocol)
+  } catch {
+    return false
+  }
+}

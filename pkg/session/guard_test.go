@@ -85,9 +85,8 @@ func TestTheGuardRejectsATamperedSession(t *testing.T) {
 	srv := guardedServer(t)
 	now := time.Now()
 	token, _ := session.Sign(secret, session.Claims{DeviceID: "dev-123", IssuedAt: now.Unix(), ExpiresAt: now.Add(session.Lifetime).Unix()})
-	tampered := token[:len(token)-2] + "xx"
 
-	status, body := call(t, srv, tampered)
+	status, body := call(t, srv, tampered(token))
 
 	if status != http.StatusUnauthorized || body["code"] != "NOT_PAIRED" {
 		t.Fatalf("status = %d body = %v, want 401 NOT_PAIRED", status, body)

@@ -1,11 +1,11 @@
 import { QueryClient } from '@tanstack/react-query'
 import { IDBKeyRange, indexedDB } from 'fake-indexeddb'
 import { describe, expect, test } from 'vitest'
-import type { CreateExpenseInput, Expense, ReadModel } from './api'
+import { ApiError, type CreateExpenseInput, type Expense, type ReadModel } from './api'
 import { ExpenseDb } from './db'
 import type { DeviceStore } from './device'
 import { OfflineQueue } from './offlineQueue'
-import { loadReadModel, offlineQueueKey, readModelKey, saveExpense, showKeptReadModel } from './readModel'
+import { loadReadModel, offlineQueueKey, readModelKey, retriesLoad, saveExpense, showKeptReadModel } from './readModel'
 
 let dbCount = 0
 const freshQueue = (fetchImpl?: typeof fetch) =>
@@ -95,6 +95,23 @@ describe('loadReadModel', () => {
 
   test('a device that never loaded has nothing to show offline', async () => {
     expect(await showKeptReadModel(new QueryClient(), freshQueue())).toBe(false)
+  })
+})
+
+describe('retriesLoad', () => {
+  test('a dropped network or a Google hiccup is tried again, twice at most', () => {
+    expect(retriesLoad(0, new TypeError('Failed to fetch'))).toBe(true)
+    expect(retriesLoad(1, new ApiError(502, 'GOOGLE_ERROR', 'Sheets is down'))).toBe(true)
+    expect(retriesLoad(2, new ApiError(502, 'GOOGLE_ERROR', 'Sheets is down'))).toBe(false)
+  })
+
+  test('a definite answer is not tried again', () => {
+    expect(retriesLoad(0, new ApiError(401, 'NOT_PAIRED', 'Pair this device again'))).toBe(false)
+    expect(retriesLoad(0, new ApiError(500, 'SERVER_MISCONFIGURED', 'GOOGLE_CLIENT_ID is not set'))).toBe(false)
+  })
+
+  test('a dead Google Connection is not tried again: only a Reconnect helps', () => {
+    expect(retriesLoad(0, new ApiError(502, 'GOOGLE_DISCONNECTED', 'Google is disconnected.'))).toBe(false)
   })
 })
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nayan9229/ExpenseManager/pkg/googleerror"
 	"github.com/nayan9229/ExpenseManager/pkg/httpjson"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
@@ -56,13 +57,13 @@ func (s Service) attachReceipt(w http.ResponseWriter, r *http.Request, req Creat
 		return false
 	}
 	if err != nil {
-		httpjson.WriteError(w, http.StatusBadGateway, "GOOGLE_ERROR", err.Error())
+		googleerror.Write(w, err)
 		return false
 	}
 	date, _ := time.ParseInLocation(ledger.DateLayout, expense.ExpenseDate, ledger.IST)
 	month, err := receiptstore.EnsureMonthFolder(ctx, s.Store, s.FolderID, date)
 	if err != nil {
-		httpjson.WriteError(w, http.StatusBadGateway, "GOOGLE_ERROR", err.Error())
+		googleerror.Write(w, err)
 		return false
 	}
 	rename := receiptstore.Rename{
@@ -74,7 +75,7 @@ func (s Service) attachReceipt(w http.ResponseWriter, r *http.Request, req Creat
 	}
 	renamed, err := s.Store.Rename(ctx, rename)
 	if err != nil {
-		httpjson.WriteError(w, http.StatusBadGateway, "GOOGLE_ERROR", err.Error())
+		googleerror.Write(w, err)
 		return false
 	}
 	expense.DriveFileID = renamed.ID

@@ -17,6 +17,13 @@ import type { ExpenseDb, QueueError, QueueItem, QueueState, QueuedReceipt } from
 import { byNewest } from './quickExpense'
 import { uploadReceipt, type PutFile } from './upload'
 
+/**
+ * True when the browser knows it has no network. The one place the app asks:
+ * the Offline Queue, the Scan screen and the Google Connection's status row
+ * all go by this answer.
+ */
+export const browserIsOffline = (): boolean => globalThis.navigator?.onLine === false
+
 /** What a screen asks to save. */
 export type QueueRequest =
   | { kind: 'create'; payload: CreateExpenseInput; receipt?: QueuedReceipt }
@@ -195,7 +202,7 @@ export class OfflineQueue {
     put,
     sleep,
     saveWaitMs = SAVE_WAIT_MS,
-    isOffline = () => globalThis.navigator?.onLine === false,
+    isOffline = browserIsOffline,
     onSynced,
   }: OfflineQueueDeps) {
     this.db = db

@@ -7,8 +7,8 @@ every Receipt in a Drive folder tree (the **Receipt Store**), both inside the
 Admin's own Google account. There is no database, no per-person Google sign-in
 and nothing to pay for beyond a few paise of Gemini OCR per receipt.
 
-It is an installable web app (PWA): a Vite + React front end and seven small Go
-functions on Vercel that hold the Admin's Google credentials. The vocabulary
+It is an installable web app (PWA): a Vite + React front end and eight small Go
+functions on Vercel that hold the Household's Google Connection. The vocabulary
 used below (Member, Session, Pair Code, Offline Queue, ...) is defined in
 [GLOSSARY.md](GLOSSARY.md).
 
@@ -34,14 +34,18 @@ breakdown, a Member filter, each Expense's Receipt Number under its note, month-
 grouped by Member with "Mark done", a "Due this month, not logged" card from
 the Recurring Rules with one-tap prefill, and buttons to open the Ledger,
 Repair (re-run Bootstrap), Pair a device (QR + Pair Code), Scan Receipt, Quick
-Expense and Switch Member. Admin Mode closes after five minutes in the
-background and asks for the PIN on every entry.
+Expense and Switch Member. Beside the Ledger link a quiet **Google
+Connection** row shows which Google account the Household is connected as,
+with a **Reconnect** action ([below](#the-google-connection-and-reconnect)).
+Admin Mode closes after five minutes in the background and asks for the PIN
+on every entry.
 
 ## What a new Admin does, in order
 
 1. Google Cloud setup: Drive folder, OAuth client, refresh token, Gemini key
    with billing ([below](#google-cloud-setup)).
-2. Deploy to Vercel with the environment variables ([below](#deploy-to-vercel)).
+2. Deploy to Vercel with the environment variables and the store for the
+   Google Connection ([below](#deploy-to-vercel)).
 3. Pair your own phone, set your Admin PIN, then pair the family
    ([below](#first-pairing)).
 4. Adjust Members, Categories, Budgets and Recurring Rules in the Ledger
@@ -51,9 +55,12 @@ background and asks for the PIN on every entry.
 
 Run the setup wizard from the repository root. It opens each console page,
 tells you what to click, checks what you paste, writes `.env` (mode 0600),
-generates the Access Code and JWT secret, links the Vercel project and pushes
-every variable to Vercel Production and Preview. It is safe to re-run: Enter
-keeps every saved value.
+generates the Access Code and JWT secret, links the Vercel project, creates
+the private Blob store for the Google Connection, walks you through adding
+the app's two return addresses to the OAuth client and pushes every variable
+to Vercel Production and Preview. It is safe to re-run: Enter keeps every
+saved value, and a store that is already connected is left alone. It stops at
+the consent-screen stage until you confirm the screen is published.
 
 ```sh
 bash scripts/setup-wizard.sh
@@ -68,9 +75,13 @@ The same procedure by hand is [SETUP_GUIDE.md](SETUP_GUIDE.md). In short:
 2. A Google Cloud project with the **Google Drive API** and **Google Sheets
    API** enabled.
 3. The OAuth consent screen **published to production**. A project left in
-   "Testing" revokes its refresh token after 7 days.
-4. A Web-application OAuth client with the redirect URI
-   `https://developers.google.com/oauthplayground`.
+   "Testing" kills the Google Connection every 7 days, so the wizard goes no
+   further until this is done.
+4. A Web-application OAuth client with three authorised redirect URIs:
+   `https://developers.google.com/oauthplayground` (for step 5) and the app's
+   two return addresses for Reconnect,
+   `https://<your production domain>/api/google-connection` and
+   `http://localhost:3000/api/google-connection`.
 5. A refresh token from the OAuth Playground for the folder owner's account
    with exactly the scopes `https://www.googleapis.com/auth/drive` and
    `https://www.googleapis.com/auth/spreadsheets` (`drive.file` cannot write
@@ -95,7 +106,9 @@ Without `GEMINI_API_KEY` everything else works: OCR answers
 ## Environment variables
 
 Every variable is read by the Go functions on each request. Set them for
-**Production and Preview** in Vercel, and in `.env` for local development.
+**Production and Preview** in Vercel, and in `.env` for local development
+(`BLOB_STORE_ID` is the exception: Vercel sets it, and `.env` leaves it
+blank).
 [.env.example](.env.example) holds the same list with longer notes; a test
 (`scripts/envDocs.test.ts`, part of `npm test` and CI) keeps this table,
 `.env.example` and the Go code in step.
@@ -106,7 +119,8 @@ Every variable is read by the Go functions on each request. Set them for
 | `JWT_SECRET` | yes | Signs Session cookies and Pair Codes. At least 32 characters (`openssl rand -base64 32`). **Rotating it unpairs every device**, which is how a lost phone is cut off. |
 | `GOOGLE_CLIENT_ID` | yes | The OAuth client ID (`...apps.googleusercontent.com`). |
 | `GOOGLE_CLIENT_SECRET` | yes | The OAuth client secret. |
-| `GOOGLE_REFRESH_TOKEN` | yes | Long-lived refresh token (starts `1//`) for the Admin's account with the `drive` and `spreadsheets` scopes. |
+| `GOOGLE_REFRESH_TOKEN` | yes | Long-lived refresh token (starts `1//`) for the Admin's account with the `drive` and `spreadsheets` scopes. The Household's first Google Connection, and the fallback once a Reconnect has stored another ([below](#the-google-connection-and-reconnect)). |
+| `BLOB_STORE_ID` | no | ID of the private Vercel Blob store that holds the stored Google Connection. **Not a secret**, and never typed by hand: Vercel sets it on Production and Preview when the store is connected to the project (the wizard does that), together with a `BLOB_WEBHOOK_PUBLIC_KEY` the app does not use. Absent: the app runs on `GOOGLE_REFRESH_TOKEN` alone and offers no Reconnect. |
 | `GOOGLE_DRIVE_FOLDER_ID` | yes | The Drive folder that holds the Ledger and the Receipt Store. |
 | `GOOGLE_SHEET_ID` | no | ID of an existing Ledger (the ID in its Google Sheets URL). Blank: Bootstrap finds or creates `Expenses_Database` inside the folder. |
 | `GEMINI_API_KEY` | for OCR | Gemini API key for Receipt OCR, on a project with billing enabled. |
@@ -118,7 +132,7 @@ it answers 500 `SERVER_MISCONFIGURED` naming what is missing, and the app shows
 
 ## Deploy to Vercel
 
-The app runs on the free **Hobby** plan: seven functions (Hobby allows twelve),
+The app runs on the free **Hobby** plan: eight functions (Hobby allows twelve),
 one region, **`bom1` (Mumbai)**, set in [vercel.json](vercel.json) together
 with a 60 s max duration for the Go functions and the SPA rewrite. Do not add
 a `builds` section.
@@ -137,12 +151,42 @@ a `builds` section.
    **The current production deployment has no variables at all**, so until
    this step `/api/pair` there answers `SERVER_MISCONFIGURED` and no phone can
    pair.
-4. Deploy: `vercel deploy --prod`. A variable added later only reaches a new
+4. Create the private Blob store for the Google Connection and connect it to
+   the project for Production and Preview. The wizard does it, and leaves a
+   store that is already connected alone. By hand, with Vercel CLI 68.6.0 or
+   newer (`npx vercel@68.6.0` in place of `vercel` works; that is the version
+   these commands were confirmed on, and the one the wizard fetches when the
+   installed CLI is older):
+
+   ```sh
+   vercel storage status   # a google-connection row already? skip the next two lines
+   vercel storage create google-connection --type blob --access private --region bom1
+   vercel storage connect google-connection --environment production --environment preview --yes
+   vercel storage status
+   ```
+
+   The row must show `production, preview`, read
+   `oidc (no static credentials)` and list `BLOB_STORE_ID`. If it does not:
+   `vercel storage update google-connection --auth oidc --environment production --environment preview --yes`,
+   then check again. Do not use `vercel blob create-store ... --yes`: it
+   connects the store with a long-lived static credential
+   (`BLOB_READ_WRITE_TOKEN`) and sets no `BLOB_STORE_ID`. Pass the region:
+   it defaults to `iad1` and cannot be changed later. Vercel sets
+   `BLOB_STORE_ID` on both environments by itself, together with
+   `BLOB_WEBHOOK_PUBLIC_KEY`, which the app does not use. Skipping this step
+   is safe; the app then offers no Reconnect.
+5. Deploy: `vercel deploy --prod`. A variable added later only reaches a new
    deployment, so redeploy after every change. (Connecting the GitHub
    repository in the Vercel dashboard makes every push to `master` a
    production deploy and every other branch a preview.)
-5. Check it: open `https://<your-project>.vercel.app/api/pair`; it must answer
-   `{"paired":false}`.
+6. Check it: open `https://<your production domain>/api/pair`; it must answer
+   `{"paired":false}`. `vercel project ls` shows the domain as the Latest
+   Production URL.
+7. Add the Production return address,
+   `https://<your production domain>/api/google-connection`, to the OAuth
+   client's authorised redirect URIs if it is not there yet (re-run the
+   wizard, or [SETUP_GUIDE.md](SETUP_GUIDE.md), step 2.4). Google sends the
+   Admin back to the app only at an address on that list.
 
 Preview URLs (`<project>-<hash>-<team>.vercel.app`) sit behind Vercel
 Authentication: they open only in a browser logged in to Vercel, so a QR code
@@ -188,6 +232,123 @@ using it is picked on the device.
    Home Screen app): install first as above, then **type the Pair Code** in
    the installed app. The Access Code still works everywhere as a fallback.
 5. On each phone, tap the Member's avatar once; the phone remembers it.
+
+## The Google Connection and Reconnect
+
+The **Google Connection** is the Household's standing permission to act as
+the Admin's Google account; the Ledger and the Receipt Store are reached
+through it, and every paired device shares the one. It can die for reasons no
+setup prevents: the Admin removes the app's access in their Google account,
+changes their Google password, or it goes unused for six months. (A consent
+screen left in "Testing" kills it every 7 days; publishing the screen, which
+the wizard insists on, removes that cause.)
+
+**Reconnect** is the Admin granting the Google Connection again, from the
+app, without a computer and without a redeploy.
+
+- **Where it is.** In Admin Mode, the quiet **Google Connection** row beside
+  the Ledger link shows the connected account's email and a **Reconnect**
+  action, so it can be rehearsed while everything works. When the Google
+  Connection is dead, the month fails to load with one plain sentence and a
+  **Reconnect Google** button, and the row reads "Disconnected".
+- **What happens.** The button opens Google's own account chooser. Pick the
+  account that owns the Household's folder and approve; Google sends you back
+  to the app, which names the account now connected and reloads the month.
+  Every other paired device works again within seconds, with nobody touching
+  it.
+- **Meanwhile.** Parents and kids see one line telling them to ask the Admin
+  and that their expenses are safe on the phone. They keep logging; Expenses
+  and Receipts wait in the Offline Queue and Sync by themselves after the
+  Reconnect.
+
+### Google's "this app isn't verified" screen
+
+During a Reconnect, Google shows a warning headed "Google hasn't verified
+this app". It is expected. The OAuth client belongs to your own Google Cloud
+project, was published without being submitted for Google's verification
+(only the Admin ever approves it), and asks for full Drive and Sheets access.
+To continue: tap **Advanced**, then **Go to Family Expense Manager
+(unsafe)**, then allow both permissions. Check that the screen names your own
+app before continuing.
+
+### Only the folder's owner can Reconnect
+
+The server accepts a Reconnect only from the Google account that **owns** the
+Household's Drive folder (`GOOGLE_DRIVE_FOLDER_ID`). Any other account is
+refused, with a message that it does not own the Household's folder, and
+nothing changes: that covers a parent or kid holding a paired phone, and
+someone the folder was shared with as an editor. Cancelling on Google's
+screen changes nothing either.
+
+The folder must therefore sit in the Admin's own **My Drive**. A folder
+inside a **Shared Drive** is not supported: it has no owner, so every
+Reconnect would be refused. Such a Household still runs on
+`GOOGLE_REFRESH_TOKEN`, set with the wizard.
+
+### Which Google Connection the app uses
+
+1. The **stored Google Connection** (the one saved by the last Reconnect)
+   first.
+2. The **`GOOGLE_REFRESH_TOKEN` environment variable** as the fallback, when
+   the stored one is absent (nobody has Reconnected yet), cannot be read, or
+   is rejected by Google.
+
+The app works while either is alive. First-time setup is unchanged: the
+wizard sets the environment variable, and nothing is stored until the first
+Reconnect. A newer value in the environment variable does not replace a
+stored Google Connection that still works.
+
+Where the stored one lives:
+
+- **Production and Preview** share one object in a private Vercel Blob store
+  connected to the project and named by `BLOB_STORE_ID`
+  ([Deploy to Vercel](#deploy-to-vercel), step 4). It holds the Google
+  Connection and nothing else; Household data stays in Sheets and Drive. The
+  functions reach it with their own short-lived Vercel identity (OIDC), so
+  the store adds no secret to the project.
+- **localhost** keeps its own in `.google-connection.local.json`
+  (git-ignored) and never touches the Blob store. A Reconnect on localhost
+  does not affect Production.
+- **No store connected** (`BLOB_STORE_ID` absent): the app runs on the
+  environment variable alone, as before, and no Reconnect action is offered.
+
+The Hobby plan includes 10,000 simple Blob operations a month and locks the
+store for 30 days when that is exceeded. A locked store cannot be read (the
+fallback covers that) and cannot be saved to, so Reconnect fails until it
+unlocks.
+
+- **While the Google Connection works**, the store is read once per function
+  cold start, far inside the quota for one Household.
+- **While it is dead**, a function looks in the store for a Reconnect when a
+  request arrives, at most once every ten seconds: about one read per failed
+  request. A phone left open with an Expense waiting retries every five
+  minutes, which is about 290 reads a day. Reconnect within days, not weeks.
+
+### Where Reconnect is offered
+
+- **Production:** yes.
+- **localhost:** yes, against the local file
+  ([Local development](#local-development)).
+- **Preview deployments:** no. Google sends the Admin back only to an address
+  registered on the OAuth client, and Preview addresses are never registered,
+  so no Reconnect action is shown there. Preview uses the Google Connection
+  stored from Production.
+
+### When the button cannot be reached
+
+Reconnect lives in Admin Mode, and Admin Mode needs the Members saved on the
+phone. If the Google Connection is dead **and** the Admin's phone has no
+saved Members (a newly paired phone, or one whose app data was cleared), the
+app stops at "Could not load the Household" and the button cannot be reached.
+The way out:
+
+1. Re-run the wizard: `bash scripts/setup-wizard.sh`. Enter keeps every saved
+   value; at the stage that asks for `GOOGLE_REFRESH_TOKEN`, mint a new one,
+   and let the last stage push it to Vercel.
+2. Redeploy: `vercel deploy --prod`.
+
+The app then runs on the environment variable again, the Members load, and
+Admin Mode's Reconnect is back within reach.
 
 ## Managing the Ledger
 
@@ -282,6 +443,20 @@ vercel dev --listen 3000       # Vite + the Go functions on one origin
 Open http://localhost:3000 and pair with the Access Code. `npm run dev` on
 its own (port 5173) proxies `/api` to a running `vercel dev`.
 
+Reconnect works on localhost, on port 3000 only (the return address
+registered at Google is `http://localhost:3000/api/google-connection`). It
+saves the Google Connection to `.google-connection.local.json` in the
+repository root (git-ignored) and never reads or writes the Blob store, so a
+Reconnect on localhost does not affect Production. Delete the file and the
+local server is back on `GOOGLE_REFRESH_TOKEN` from `.env`.
+
+Under `vercel dev` this is automatic: the functions it starts use the local
+file whatever `.env` holds, including a `BLOB_STORE_ID` or a
+`VERCEL_ENV=production` line copied from `vercel env pull`. Where the local
+server offers no Reconnect (a machine on which the Go dev server cannot hand
+its functions `VERCEL_DEV_PORT_FILE`, the sign the app looks for), add
+`VERCEL_ENV=development` to `.env`: that line is the manual switch.
+
 Four traps, all already handled in the repository; keep them that way:
 
 1. **Vite must listen on `$PORT`.** `vercel dev` starts `npm run dev` and waits
@@ -372,7 +547,15 @@ the app right after a deploy is asked for the PIN again.)
 - **Trust is per device, not per person.**
   Any paired phone can act as any Member, and the Admin PIN is checked on the
   phone only. Do not pair a device outside the family; rotate `JWT_SECRET` to
-  unpair every device (a lost phone), then pair the others again.
+  unpair every device (a lost phone), then pair the others again. Reconnect
+  is the one action the server checks for itself: only the Google account
+  that owns the Household's folder can Reconnect.
+- **Reconnect needs a folder in the Admin's own My Drive.** A folder inside a
+  Shared Drive has no owner, so Reconnect is not supported there. Reconnect is
+  not offered on Preview deployments, and it is reached from Admin Mode only:
+  when the Google Connection is dead and the Admin's phone has no saved
+  Members, the way out is the wizard
+  ([above](#when-the-button-cannot-be-reached)).
 - An iPhone paired by scanning the QR in Safari is paired in Safari only; the
   Home Screen app needs the typed Pair Code (above). Safari also clears a
   site's offline data after 7 days without use, which the Home Screen app does
@@ -384,7 +567,8 @@ the app right after a deploy is asked for the PIN again.)
 ## Repository layout
 
 - `api/` one file per Vercel function (`pair`, `pair-token`, `bootstrap`,
-  `expenses`, `upload-url`, `ocr`, `receipt`), each a thin wrapper.
+  `expenses`, `upload-url`, `ocr`, `receipt`, `google-connection`), each a
+  thin wrapper.
 - `pkg/` the Go code and its tests.
 - `src/` the React app; `src/lib/` holds the tested logic.
 - `scripts/` the setup wizard, the env-list check, the upload proof page.
