@@ -34,3 +34,12 @@ export function goEnvNames(sources: string[]): string[] {
   }
   return [...names]
 }
+
+/**
+ * Variables Vercel sets on a deployment by itself (`VERCEL`, `VERCEL_ENV`,
+ * `VERCEL_URL`, ...). The Admin never sets them, so `.env.example` and the
+ * README do not list them and the Go code may read them freely.
+ */
+export function isPlatformVariable(name: string): boolean {
+  return name === 'VERCEL' || name.startsWith('VERCEL_')
+}
