@@ -64,6 +64,25 @@ func TestASaveThatFailsLeavesThePreviousGoogleConnectionInPlace(t *testing.T) {
 	}
 }
 
+// A write to a real store can time out and still have been stored. The
+// function has to cope with that, so the fake can do it.
+func TestASaveCanLandAndStillReportAFailure(t *testing.T) {
+	memory := connectionstore.NewMemory()
+	ctx := context.Background()
+	lost := errors.New("blob: the write timed out")
+	memory.SaveErrAfterStoring = lost
+
+	err := memory.Save(ctx, reconnected())
+
+	if !errors.Is(err, lost) {
+		t.Errorf("Save err = %v, want the failure", err)
+	}
+	got, found, err := memory.Load(ctx)
+	if err != nil || !found || got != reconnected() {
+		t.Errorf("Load = %+v found = %v err = %v, want the Google Connection whose save reported a failure", got, found, err)
+	}
+}
+
 // Every read of the real store spends one of the plan's monthly operations,
 // and the resolver's rules are about how few it makes, so the fake has to be
 // able to say how often it was read. A read that fails was still made.

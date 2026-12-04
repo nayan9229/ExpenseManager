@@ -1,6 +1,7 @@
 package googleconnection_test
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -379,7 +380,73 @@ func TestASaveThatFailsIsAFailureAndThePreviousGoogleConnectionStays(t *testing.
 	if location != "/?google=failed" {
 		t.Errorf("redirected to %q, want /?google=failed", location)
 	}
+	if f.store.Loads != 1 {
+		t.Errorf("the store was read %d times after the failed save, want once", f.store.Loads)
+	}
 	f.unchanged(t)
+}
+
+// A save can fail to answer and still have been stored: the write to the
+// Blob store takes about a second, and one that times out may have landed.
+// Telling the Admin "nothing was changed" would then be untrue, and every
+// device would go on to use the new Google Connection regardless. So after a
+// save that reports a failure the store is read once, and what it holds
+// decides.
+func TestASaveThatReportsAFailureButLandedIsAReconnect(t *testing.T) {
+	f := connected(t)
+	f.consent.Grant = adminGrant
+	f.store.SaveErrAfterStoring = context.DeadlineExceeded
+
+	location := f.comeBack(t, f.returning(t))
+
+	if location != "/?google=reconnected" {
+		t.Errorf("redirected to %q, want /?google=reconnected", location)
+	}
+	if f.store.Loads != 1 {
+		t.Errorf("the store was read %d times after the save, want once", f.store.Loads)
+	}
+	if conn, found := f.stored(t); !found || conn.RefreshToken != newRefresh || conn.Email != "admin@example.com" {
+		t.Errorf("stored = %+v (found %v), want the new Google Connection", conn, found)
+	}
+}
+
+// Only the store holding exactly what was sent makes a failed save a
+// success. A store that cannot be asked, or that holds anything else, is a
+// failure.
+func TestASaveThatReportsAFailureIsAFailureUnlessTheStoreHoldsWhatWasSent(t *testing.T) {
+	cases := map[string]func(*testing.T) *fixture{
+		"the store cannot be read either": func(t *testing.T) *fixture {
+			f := connected(t)
+			f.store.LoadErr = errors.New("blob: 503 store unavailable")
+			return f
+		},
+		"nothing is stored": func(t *testing.T) *fixture { return newFixture(t) },
+		"the store holds the same grant saved at another time": func(t *testing.T) *fixture {
+			f := newFixture(t)
+			earlier := connectionstore.Connection{
+				RefreshToken:  newRefresh,
+				Email:         "admin@example.com",
+				ReconnectedAt: time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC),
+			}
+			if err := f.store.Save(t.Context(), earlier); err != nil {
+				t.Fatal(err)
+			}
+			return f
+		},
+	}
+	for name, fixtureFor := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := fixtureFor(t)
+			f.consent.Grant = adminGrant
+			f.store.SaveErr = context.DeadlineExceeded
+
+			location := f.comeBack(t, f.returning(t))
+
+			if location != "/?google=failed" {
+				t.Errorf("redirected to %q, want /?google=failed", location)
+			}
+		})
+	}
 }
 
 func TestAReconnectByTheFoldersOwnerSavesTheNewGoogleConnection(t *testing.T) {

@@ -15,6 +15,10 @@ type Memory struct {
 	LoadErr error
 	// SaveErr, when set, is returned by Save, which then stores nothing.
 	SaveErr error
+	// SaveErrAfterStoring, when set, is returned by Save after it has
+	// stored the Google Connection: a write that landed but whose answer
+	// was lost, as when it times out.
+	SaveErrAfterStoring error
 	// Loads counts the calls to Load, the failed ones included: each is one
 	// read of the store.
 	Loads int
@@ -47,5 +51,5 @@ func (m *Memory) Save(ctx context.Context, conn Connection) error {
 		return m.SaveErr
 	}
 	m.conn, m.stored = conn, true
-	return nil
+	return m.SaveErrAfterStoring
 }

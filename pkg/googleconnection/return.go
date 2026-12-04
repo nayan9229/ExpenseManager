@@ -1,6 +1,7 @@
 package googleconnection
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -90,13 +91,27 @@ func finish(build func(*http.Request) (Service, error), r *http.Request) outcome
 	if grant.RefreshToken == "" {
 		return failed
 	}
-	err = s.Connections.Store.Save(r.Context(), connectionstore.Connection{
+	granted := connectionstore.Connection{
 		RefreshToken:  grant.RefreshToken,
 		Email:         grant.Email,
 		ReconnectedAt: time.Now().UTC().Truncate(time.Second),
-	})
-	if err != nil {
+	}
+	store := s.Connections.Store
+	if err := store.Save(r.Context(), granted); err != nil && !holds(r.Context(), store, granted) {
 		return failed
 	}
 	return reconnected
+}
+
+// holds reports whether store holds exactly conn. It is asked once, after a
+// Save that reported a failure: a write that timed out may still have been
+// stored, and then every device is about to use the new Google Connection,
+// so "failed, nothing was changed" would be untrue. A store that cannot be
+// read, or that holds anything else, has not stored it.
+func holds(ctx context.Context, store connectionstore.Store, conn connectionstore.Connection) bool {
+	stored, found, err := store.Load(ctx)
+	return err == nil && found &&
+		stored.RefreshToken == conn.RefreshToken &&
+		stored.Email == conn.Email &&
+		stored.ReconnectedAt.Equal(conn.ReconnectedAt)
 }
