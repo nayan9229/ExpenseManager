@@ -10,10 +10,12 @@ import {
   HandCoins,
   Keyboard,
   Pencil,
+  Plug,
   QrCode,
   RefreshCw,
   Trash2,
   TriangleAlert,
+  Unplug,
   Users,
   Wrench,
 } from 'lucide-react'
@@ -37,10 +39,19 @@ import {
   repairWarnings,
   type Bar,
 } from '../lib/adminMode'
+import {
+  ADMIN_DISCONNECTED,
+  googleConnectionView,
+  isGoogleDisconnected,
+  reconnectStartProblem,
+  whileOpeningGoogle,
+  type PageChange,
+} from '../lib/googleConnection'
 import { dayLabel, istToday } from '../lib/istDate'
 import { monthLabel, monthOf, shiftMonth, type Month } from '../lib/month'
 import type { ExpenseDraft } from '../lib/quickExpense'
 import { queryClient, readModelKey, useOfflineQueue } from '../lib/readModel'
+import { beginReconnect, useGoogleConnection } from '../lib/reconnect'
 import { formatRupees } from '../lib/rupees'
 
 type Props = {
@@ -84,8 +95,11 @@ export function AdminMode(props: Props) {
   const members = data?.members ?? model.members
   const categories = data?.categories ?? model.categories
   const loadingMonth = monthModel.isFetching && monthModel.isPlaceholderData
+  // Its own query: no panel waits for the status call.
+  const connection = useGoogleConnection()
+  const google = googleConnectionView(connection.check, monthModel.error)
 
-  const unpaired = [monthModel.error, pendingModel.error].some((err) => err instanceof ApiError && err.status === 401)
+  const unpaired = [monthModel.error, pendingModel.error, connection.error].some((err) => err instanceof ApiError && err.status === 401)
   const { onUnpaired } = props
   useEffect(() => {
     if (unpaired) onUnpaired()
@@ -150,21 +164,36 @@ export function AdminMode(props: Props) {
 
       <MemberFilter members={members} filter={filter} onFilter={onFilter} />
 
+      {google.disconnected && (
+        <GoogleDisconnectedAlert
+          checking={monthModel.isFetching || connection.checking}
+          onCheck={() => {
+            void monthModel.refetch()
+            connection.recheck()
+          }}
+        >
+          {google.canReconnect && <ReconnectGoogleButton onUnpaired={props.onUnpaired} />}
+        </GoogleDisconnectedAlert>
+      )}
+
       {monthModel.isPending ? (
         <p aria-live="polite" className="flex items-center gap-3 text-lg">
           <CircleDashed aria-hidden="true" className="size-7 shrink-0 animate-spin text-brass" />
           Loading {monthLabel(month)}…
         </p>
       ) : monthModel.isError && !data ? (
-        <section role="alert" className="flex flex-col gap-4 rounded-3xl bg-sand p-5">
-          <p className="flex items-start gap-3 text-lg">
-            <TriangleAlert aria-hidden="true" className="mt-0.5 size-7 shrink-0 text-terracotta" />
-            Could not load {monthLabel(month)}: {monthModel.error.message}
-          </p>
-          <Button icon={RefreshCw} onClick={() => void monthModel.refetch()} className="w-full">
-            Try again
-          </Button>
-        </section>
+        // A dead Google Connection has its own alert above; the server's message is never shown for it.
+        !isGoogleDisconnected(monthModel.error) && (
+          <section role="alert" className="flex flex-col gap-4 rounded-3xl bg-sand p-5">
+            <p className="flex items-start gap-3 text-lg">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-7 shrink-0 text-terracotta" />
+              Could not load {monthLabel(month)}: {monthModel.error.message}
+            </p>
+            <Button icon={RefreshCw} onClick={() => void monthModel.refetch()} className="w-full">
+              Try again
+            </Button>
+          </section>
+        )
       ) : (
         <div aria-busy={loadingMonth} className={'flex flex-col gap-8 ' + (loadingMonth ? 'opacity-60' : '')}>
           <BurnRatePanel burn={burn} who={filterName} />
@@ -201,6 +230,9 @@ export function AdminMode(props: Props) {
         >
           Open the Ledger
         </Button>
+        <GoogleConnectionRow value={google.row}>
+          {google.canReconnect && <ReconnectGoogleButton variant="secondary" onUnpaired={props.onUnpaired} />}
+        </GoogleConnectionRow>
         <RepairButton onUnpaired={props.onUnpaired} />
         <Button
           icon={QrCode}
@@ -223,6 +255,107 @@ export function AdminMode(props: Props) {
         Switch Member
       </Button>
     </main>
+  )
+}
+
+/**
+ * The month's last load found the Google Connection dead (spec user stories
+ * 1 to 4): plain fixed words, never the server's message. `children` is the
+ * place for the Reconnect Google action, above "Check again".
+ */
+function GoogleDisconnectedAlert({ checking, onCheck, children }: { checking: boolean; onCheck: () => void; children?: ReactNode }) {
+  return (
+    <section role="alert" className="flex flex-col gap-4 rounded-3xl border-4 border-sand bg-warm-white p-5">
+      <h2 className="flex items-start gap-3 text-xl font-bold">
+        <Unplug aria-hidden="true" className="mt-0.5 size-7 shrink-0 text-terracotta" />
+        {ADMIN_DISCONNECTED.title}
+      </h2>
+      <p className="text-lg">{ADMIN_DISCONNECTED.detail}</p>
+      {children}
+      <Button icon={checking ? CircleDashed : RefreshCw} variant="secondary" disabled={checking} onClick={onCheck} className="w-full">
+        {checking ? 'Checking…' : 'Check again'}
+      </Button>
+    </section>
+  )
+}
+
+/**
+ * The quiet row beside the Ledger link (spec user stories 28 to 32): which
+ * Google account the Household is connected as, "Disconnected", or that it
+ * cannot be checked right now. `children` is the Reconnect Google action.
+ */
+function GoogleConnectionRow({ value, children }: { value: string; children?: ReactNode }) {
+  return (
+    <section aria-labelledby="google-connection-title" className="flex flex-col gap-3 rounded-2xl border-2 border-sand p-4">
+      <p className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-lg">
+        <span id="google-connection-title" className="font-semibold">
+          Google Connection
+        </span>
+        <span aria-live="polite" className="min-w-0 break-all">
+          {value}
+        </span>
+      </p>
+      {children}
+    </section>
+  )
+}
+
+type ReconnectState = { kind: 'idle' } | { kind: 'starting' } | { kind: 'failed'; message: string }
+
+/**
+ * Reconnect Google (spec user stories 12, 13 and 29): asks the server to
+ * start, then the whole window goes to Google's own screen. A start that
+ * fails says so in fixed plain words and stays here.
+ */
+function ReconnectGoogleButton({ variant = 'primary', onUnpaired }: { variant?: 'primary' | 'secondary'; onUnpaired: () => void }) {
+  const [state, setState] = useState<ReconnectState>({ kind: 'idle' })
+  const starting = state.kind === 'starting'
+
+  // The window is leaving for Google, so the button stays busy. It is freed
+  // when the Admin is back on this very page without a reload; the rule is
+  // `whileOpeningGoogle`.
+  useEffect(() => {
+    if (!starting) return
+    let wasHidden = document.visibilityState === 'hidden'
+    const onChange = (change: PageChange) => {
+      const wait = whileOpeningGoogle(wasHidden, change)
+      wasHidden = wait.wasHidden
+      if (wait.free) setState({ kind: 'idle' })
+    }
+    const onShow = (event: PageTransitionEvent) => onChange({ kind: 'shown', restored: event.persisted })
+    const onVisibility = () => onChange({ kind: document.visibilityState === 'hidden' ? 'hidden' : 'visible' })
+    window.addEventListener('pageshow', onShow)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pageshow', onShow)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [starting])
+
+  async function reconnect() {
+    setState({ kind: 'starting' })
+    try {
+      await beginReconnect()
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return onUnpaired()
+      setState({ kind: 'failed', message: reconnectStartProblem(err) })
+    }
+  }
+
+  return (
+    <>
+      <Button icon={starting ? CircleDashed : Plug} variant={variant} disabled={starting} onClick={() => void reconnect()} className="w-full">
+        {starting ? 'Opening Google…' : 'Reconnect Google'}
+      </Button>
+      <p role="alert" className="text-lg empty:hidden">
+        {state.kind === 'failed' && (
+          <span className="flex items-start gap-2">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-terracotta" />
+            {state.message}
+          </span>
+        )}
+      </p>
+    </>
   )
 }
 

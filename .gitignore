@@ -18,6 +18,13 @@ coverage/
 .env.*
 !.env.example
 
+# Local Connection Store: the Google Connection saved by a Reconnect on
+# localhost. It grants access to the Admin's Drive; never commit it. The
+# trailing * covers the temporary file a save writes beside it before
+# renaming (.google-connection.local.json.<random>.tmp), which a crash
+# can leave behind.
+.google-connection.local.json*
+
 # Go
 *.test
 *.out

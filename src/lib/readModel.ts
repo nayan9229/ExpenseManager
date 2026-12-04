@@ -18,16 +18,26 @@ import {
 } from './api'
 import { appDb, type QueueItem, type QueuedReceipt } from './db'
 import { forgetBootstrapped, isBootstrapped, markBootstrapped, type DeviceStore } from './device'
+import { isGoogleDisconnected } from './googleConnection'
 import { OfflineQueue, type QueueRequest, type Saved } from './offlineQueue'
 import { byNewest } from './quickExpense'
+
+/**
+ * Whether a failed load is tried again: when the network dropped or Google
+ * hiccupped, twice at most. Never for a definite answer such as NOT_PAIRED
+ * or SERVER_MISCONFIGURED, nor for a dead Google Connection, which stays
+ * dead until the Admin Reconnects.
+ */
+export function retriesLoad(failureCount: number, error: unknown): boolean {
+  if (isGoogleDisconnected(error)) return false
+  return failureCount < 2 && (!(error instanceof ApiError) || error.status >= 502)
+}
 
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 60_000,
-      // Retry when the network dropped or Google hiccupped, never for a
-      // definite answer such as NOT_PAIRED or SERVER_MISCONFIGURED.
-      retry: (failureCount, error) => failureCount < 2 && (!(error instanceof ApiError) || error.status >= 502),
+      retry: retriesLoad,
     },
   },
 })
