@@ -98,7 +98,7 @@ func fromEnv(r *http.Request) (Service, error) {
 		return Service{}, err
 	}
 	return Service{
-		Consent:     googleconsent.New(cfg, d.Resolver),
+		Consent:     googleconsent.New(cfg, d.Resolver.Client()),
 		Connections: d.Connections,
 		FolderID:    d.FolderID,
 		// Vercel sets VERCEL_ENV on every deployment; anything but a Preview

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 
-	"golang.org/x/oauth2"
 	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/option"
 	"google.golang.org/api/sheets/v4"
@@ -35,7 +34,7 @@ func Scopes() []string { return slices.Clone(scopes) }
 // Google Connection resolver resolves. No network call happens until the
 // first API request.
 func NewServices(ctx context.Context, resolver *Resolver) (Services, error) {
-	client := oauth2.NewClient(ctx, resolver)
+	client := resolver.Client()
 	driveSvc, err := drive.NewService(ctx, option.WithHTTPClient(client))
 	if err != nil {
 		return Services{}, fmt.Errorf("googleclient: drive: %w", err)

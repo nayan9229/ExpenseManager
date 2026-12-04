@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +30,11 @@ type fakeGoogle struct {
 	bearers []string
 	// dead are the refresh tokens Google rejects with `invalid_grant`.
 	dead []string
+	// access is the access token Google issues, and issued every one it has.
+	access string
+	issued []string
+	// refusedAccess are the access tokens the APIs answer `401` to.
+	refusedAccess []string
 	// expiresIn is the lifetime in seconds of the access tokens Google
 	// issues. The OAuth client renews one with under ten seconds left, so a
 	// test sets 1 to have every request ask Google again.
@@ -81,10 +87,14 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 	t.Helper()
 	coldStart()
 	t.Cleanup(coldStart)
-	g := &fakeGoogle{expiresIn: 3599, clock: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}
+	g := &fakeGoogle{expiresIn: 3599, access: "ya29.fresh", clock: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}
 	g.token = func(w http.ResponseWriter, _ *http.Request) {
+		g.mu.Lock()
+		access := g.access
+		g.issued = append(g.issued, access)
+		g.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"access_token":"ya29.fresh","token_type":"Bearer","expires_in":%d}`, g.expiresIn)
+		_, _ = fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":%d}`, access, g.expiresIn)
 	}
 	g.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/token" {
@@ -106,8 +116,19 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 		}
 		g.mu.Lock()
 		g.bearers = append(g.bearers, r.Header.Get("Authorization"))
+		refused := slices.Contains(g.refusedAccess, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		g.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
+		if refused {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(invalidCredentials))
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/quota-exceeded") {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":403,"message":"Rate limit exceeded"}}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"id":"folder-123","spreadsheetId":"sheet-9"}`))
 	}))
 	t.Cleanup(g.Close)
@@ -167,6 +188,38 @@ func (g *fakeGoogle) rejects(refreshTokens ...string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.dead = append(g.dead, refreshTokens...)
+}
+
+// invalidCredentials is what Google's APIs answer, with `401`, to an access
+// token they no longer accept.
+const invalidCredentials = `{"error":{"code":401,"message":"Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.","status":"UNAUTHENTICATED"}}`
+
+// revokes is the Admin removing the app's access in their Google account:
+// from now on the token endpoint rejects each of refreshTokens with
+// `invalid_grant`, and the APIs answer `401` to every access token issued so
+// far.
+func (g *fakeGoogle) revokes(refreshTokens ...string) {
+	g.rejects(refreshTokens...)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refusedAccess = append(g.refusedAccess, g.issued...)
+}
+
+// replaces makes Google's APIs answer `401` to every access token issued so
+// far, while the token endpoint goes on issuing: the next one is access.
+func (g *fakeGoogle) replaces(access string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refusedAccess = append(g.refusedAccess, g.issued...)
+	g.access = access
+}
+
+// authorizations returns the Authorization headers Google's APIs have
+// received so far, in order.
+func (g *fakeGoogle) authorizations() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.bearers)
 }
 
 // refuses makes Google's token endpoint answer every refresh with status and

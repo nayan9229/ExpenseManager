@@ -233,7 +233,41 @@ func rejected(err error) bool {
 // warm function reuses its access token instead of refreshing on every call.
 var tokenSources struct {
 	sync.Mutex
-	byToken map[string]oauth2.TokenSource
+	byToken map[string]*accessTokens
+}
+
+// accessTokens are the instance's access tokens for one refresh token: the
+// one it holds is reused until it is about to expire, then Google is asked
+// for the next.
+type accessTokens struct {
+	source oauth2.TokenSource
+	// latest is the access token source issued last; tokenSources' lock
+	// guards it.
+	latest string
+}
+
+// Token implements oauth2.TokenSource.
+func (a *accessTokens) Token() (*oauth2.Token, error) {
+	token, err := a.source.Token()
+	if err == nil {
+		tokenSources.Lock()
+		a.latest = token.AccessToken
+		tokenSources.Unlock()
+	}
+	return token, err
+}
+
+// discard makes the instance let go of accessToken, which Google's APIs
+// have refused: whichever Google Connection it was issued for asks Google
+// for a new one next time.
+func discard(accessToken string) {
+	tokenSources.Lock()
+	defer tokenSources.Unlock()
+	for key, tokens := range tokenSources.byToken {
+		if tokens.latest == accessToken {
+			delete(tokenSources.byToken, key)
+		}
+	}
 }
 
 // refreshing returns the instance's token source for refreshToken.
@@ -245,7 +279,7 @@ func (r *Resolver) refreshing(refreshToken string) oauth2.TokenSource {
 		return ts
 	}
 	if tokenSources.byToken == nil {
-		tokenSources.byToken = map[string]oauth2.TokenSource{}
+		tokenSources.byToken = map[string]*accessTokens{}
 	}
 	oc := &oauth2.Config{
 		ClientID:     r.cfg.ClientID,
@@ -255,7 +289,7 @@ func (r *Resolver) refreshing(refreshToken string) oauth2.TokenSource {
 	}
 	// Background context, never r.ctx: the cached source outlives any one
 	// request.
-	ts := oc.TokenSource(context.Background(), &oauth2.Token{RefreshToken: refreshToken})
+	ts := &accessTokens{source: oc.TokenSource(context.Background(), &oauth2.Token{RefreshToken: refreshToken})}
 	tokenSources.byToken[key] = ts
 	return ts
 }

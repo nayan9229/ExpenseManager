@@ -25,15 +25,15 @@ type Google struct {
 	// and driveEndpoint the Drive API (blank for Google's own); tests point
 	// them at a stand-in.
 	authURL, tokenURL, driveEndpoint string
-	// connection is the resolved Google Connection, for ConnectedAs only. A
-	// new grant is never examined with it.
-	connection oauth2.TokenSource
+	// connection reaches Google as the resolved Google Connection, for
+	// ConnectedAs only. A new grant is never examined with it.
+	connection *http.Client
 }
 
 // New returns the Consent for the OAuth client cfg names. connection is the
-// resolved Google Connection the Household acts with today (the connection
-// resolver), which ConnectedAs asks Google about.
-func New(cfg googleclient.Config, connection oauth2.TokenSource) *Google {
+// HTTP client that acts as the Google Connection the Household uses today
+// (the connection resolver's Client), which ConnectedAs asks Google about.
+func New(cfg googleclient.Config, connection *http.Client) *Google {
 	return &Google{
 		clientID:     cfg.ClientID,
 		clientSecret: cfg.ClientSecret,
@@ -89,7 +89,7 @@ func (g *Google) Exchange(ctx context.Context, returnAddress, code, folderID str
 	}
 	// Ask Drive as the account that has just granted access, with the very
 	// access token the exchange returned.
-	svc, err := g.drive(ctx, oauth2.StaticTokenSource(token))
+	svc, err := g.drive(ctx, oauth2.NewClient(ctx, oauth2.StaticTokenSource(token)))
 	if err != nil {
 		return Grant{}, err
 	}
@@ -168,9 +168,10 @@ func ownsFolder(ctx context.Context, svc *drive.Service, folderID string) (bool,
 	return folder.OwnedByMe && folder.DriveId == "", nil
 }
 
-// drive is the Drive API acting as whoever tokens belong to.
-func (g *Google) drive(ctx context.Context, tokens oauth2.TokenSource) (*drive.Service, error) {
-	options := []option.ClientOption{option.WithHTTPClient(oauth2.NewClient(ctx, tokens))}
+// drive is the Drive API reached through client, acting as whoever its
+// access tokens belong to.
+func (g *Google) drive(ctx context.Context, client *http.Client) (*drive.Service, error) {
+	options := []option.ClientOption{option.WithHTTPClient(client)}
 	if g.driveEndpoint != "" {
 		options = append(options, option.WithEndpoint(g.driveEndpoint))
 	}

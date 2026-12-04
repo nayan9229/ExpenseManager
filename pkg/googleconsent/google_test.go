@@ -1,6 +1,7 @@
 package googleconsent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -94,7 +95,7 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 // consent is the production adapter with g as its Google and connection as
 // the resolved Google Connection.
 func (g *fakeGoogle) consent(connection oauth2.TokenSource) *Google {
-	c := New(config, connection)
+	c := New(config, oauth2.NewClient(context.Background(), connection))
 	c.tokenURL, c.driveEndpoint = g.URL+"/token", g.URL+"/drive/v3/"
 	return c
 }
@@ -400,7 +401,7 @@ func TestOnlyTheOwnerOfAMyDriveFolderOwnsIt(t *testing.T) {
 }
 
 func TestTheConsentAddressAsksGoogleForALastingGrantOfTheTwoScopes(t *testing.T) {
-	address := New(config, nil).Address(returnAddress, "the-signed-state")
+	address := New(config, http.DefaultClient).Address(returnAddress, "the-signed-state")
 
 	u, err := url.Parse(address)
 	if err != nil {

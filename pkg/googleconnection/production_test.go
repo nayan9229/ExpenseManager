@@ -65,6 +65,16 @@ type googleStandIn struct {
 	mu          sync.Mutex
 	exchanges   []url.Values
 	foldersSeen []string
+	// revoked is the Admin having removed the app's access at Google: no
+	// refresh token is accepted any more and no access token either.
+	revoked bool
+}
+
+// revoke removes the app's access, as the Admin can in their Google account.
+func (g *googleStandIn) revoke() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.revoked = true
 }
 
 func standInForGoogle(t *testing.T) *googleStandIn {
@@ -86,10 +96,15 @@ func (g *googleStandIn) RoundTrip(req *http.Request) (*http.Response, error) {
 	case req.URL.Host == "oauth2.googleapis.com" && req.URL.Path == "/token":
 		_ = req.ParseForm()
 		status, body = http.StatusOK, `{"access_token":"ya29.refreshed","token_type":"Bearer","expires_in":3599}`
+		if g.revoked {
+			status, body = http.StatusBadRequest, `{"error":"invalid_grant","error_description":"Token has been expired or revoked."}`
+		}
 		if req.PostForm.Get("grant_type") == "authorization_code" {
 			g.exchanges = append(g.exchanges, req.PostForm)
 			body = `{"access_token":"ya29.granted","token_type":"Bearer","expires_in":3599,"refresh_token":"` + grantedRefresh + `","scope":"https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/spreadsheets"}`
 		}
+	case g.revoked && req.URL.Host == "www.googleapis.com":
+		status, body = http.StatusUnauthorized, `{"error":{"code":401,"message":"Request had invalid authentication credentials.","status":"UNAUTHENTICATED"}}`
 	case req.URL.Host == "www.googleapis.com" && req.URL.Path == "/drive/v3/about":
 		status, body = http.StatusOK, `{"user":{"emailAddress":"admin@example.com"}}`
 	case req.URL.Host == "www.googleapis.com" && strings.HasPrefix(req.URL.Path, "/drive/v3/files/"):
@@ -203,6 +218,32 @@ func TestTheProductionWiringOffersReconnectInProductionAndNotOnAPreview(t *testi
 				t.Errorf("start: status = %d body = %s, want %d", started.status, started.raw, c.startStatus)
 			}
 		})
+	}
+}
+
+// The Admin removes the app's access in their Google account while the
+// function is warm and still holds an access token. The row in Admin Mode
+// must then say "Disconnected" and offer what it can, not fail with a raw
+// Google error until the access token expires an hour later.
+func TestTheProductionWiringSaysDisconnectedOnceTheGrantIsRevokedAtGoogle(t *testing.T) {
+	googleConfigured(t, "1//env-refresh-for-the-revoked-wiring-test")
+	t.Setenv("VERCEL_ENV", "")
+	t.Setenv("VERCEL_DEV_PORT_FILE", "")
+	t.Setenv("BLOB_STORE_ID", "")
+	google := standInForGoogle(t)
+	srv := production(t)
+	before := sendTo(t, srv, http.MethodGet, "", paired(t))
+	google.revoke()
+
+	after := sendTo(t, srv, http.MethodGet, "", paired(t))
+
+	connected := map[string]any{"connected": true, "email": "admin@example.com", "canReconnect": false}
+	if before.status != http.StatusOK || !reflect.DeepEqual(before.body, connected) {
+		t.Fatalf("before the grant is revoked: status = %d body = %s, want 200 %v", before.status, before.raw, connected)
+	}
+	disconnected := map[string]any{"connected": false, "email": nil, "canReconnect": false}
+	if after.status != http.StatusOK || !reflect.DeepEqual(after.body, disconnected) {
+		t.Errorf("after the grant is revoked: status = %d body = %s, want 200 %v", after.status, after.raw, disconnected)
 	}
 }
 
