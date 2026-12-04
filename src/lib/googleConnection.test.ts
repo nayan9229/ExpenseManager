@@ -11,6 +11,8 @@ import {
   reconnectOutcomeFromUrl,
   reconnectOutcomeMessage,
   reconnectStartProblem,
+  whileOpeningGoogle,
+  type PageChange,
 } from './googleConnection'
 
 const member = (name: string, role: Role): Member => ({ memberId: name.toLowerCase(), name, role, defaultPaymentMethod: 'UPI', pinHash: null, avatarColor: '#6E7250' })
@@ -270,6 +272,40 @@ describe('reconnectStartProblem (Reconnect Google was tapped and start failed)',
     const problem = reconnectStartProblem(new ApiError(500, 'SERVER_MISCONFIGURED', 'googleclient: missing GOOGLE_CLIENT_SECRET'))
 
     expect(problem).toBe('Reconnect Google could not start. Nothing was changed. Try again in a moment.')
+  })
+})
+
+describe('whileOpeningGoogle (when the busy Reconnect Google button is freed)', () => {
+  /** The page changes in order, starting from a page that has stayed in view since the tap; true once the button is freed. */
+  const freedAfter = (...changes: PageChange[]): boolean => {
+    let wait = { wasHidden: false, free: false }
+    for (const change of changes) wait = whileOpeningGoogle(wait.wasHidden, change)
+    return wait.free
+  }
+
+  test("the browser's Back button restoring this very page frees it", () => {
+    expect(freedAfter({ kind: 'shown', restored: true })).toBe(true)
+  })
+
+  test('an ordinary first showing of a page does not', () => {
+    expect(freedAfter({ kind: 'shown', restored: false })).toBe(false)
+  })
+
+  test("coming back into view frees it: Google's screen opened in another browser view, and this page never reloads", () => {
+    expect(freedAfter({ kind: 'hidden' }, { kind: 'visible' })).toBe(true)
+  })
+
+  test('it stays busy while the page is out of view', () => {
+    expect(freedAfter({ kind: 'hidden' })).toBe(false)
+  })
+
+  test('a page that was never out of view is still on its way to Google', () => {
+    expect(freedAfter({ kind: 'visible' })).toBe(false)
+    expect(freedAfter({ kind: 'visible' }, { kind: 'shown', restored: false }, { kind: 'visible' })).toBe(false)
+  })
+
+  test('a phone that reports going out of view twice still frees it on the way back', () => {
+    expect(freedAfter({ kind: 'hidden' }, { kind: 'hidden' }, { kind: 'shown', restored: false }, { kind: 'visible' })).toBe(true)
   })
 })
 
