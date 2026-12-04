@@ -72,14 +72,7 @@ func (g *fakeGoogle) takes(d time.Duration) {
 // coldStart makes the next request the first a function instance sees: it
 // drops what the instance keeps between requests (the stored Google
 // Connection it loaded and its access tokens).
-func coldStart() {
-	held.Lock()
-	held.loaded, held.readAt, held.refreshToken = false, time.Time{}, ""
-	held.Unlock()
-	tokenSources.Lock()
-	tokenSources.byToken = nil
-	tokenSources.Unlock()
-}
+func coldStart() { ColdStart() }
 
 // newFakeGoogle starts a Google for one test, and a function instance that
 // has served nothing yet, so no test sees what another left behind.

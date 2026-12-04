@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nayan9229/ExpenseManager/pkg/connectionstore"
+	"github.com/nayan9229/ExpenseManager/pkg/googleclient"
 	"github.com/nayan9229/ExpenseManager/pkg/googleconnection"
 	"github.com/nayan9229/ExpenseManager/pkg/session"
 )
@@ -23,6 +24,10 @@ import (
 // from the environment.
 func production(t *testing.T) *httptest.Server {
 	t.Helper()
+	// A function instance that has served nothing yet, so no test inherits
+	// the Google Connection or the access tokens another left in it.
+	googleclient.ColdStart()
+	t.Cleanup(googleclient.ColdStart)
 	srv := httptest.NewServer(http.HandlerFunc(googleconnection.Handler))
 	t.Cleanup(srv.Close)
 	return srv
@@ -56,13 +61,17 @@ func googleConfigured(t *testing.T, refreshToken string) {
 // googleStandIn stands in for Google on the default transport, which is what
 // the production wiring reaches Google through. The token endpoint exchanges
 // any code for a full grant and refreshes any refresh token; Drive names the
-// Admin and says the Admin owns whatever folder is asked about. Requests to
-// the test's own server pass through; anything else (the Blob store) is
+// Admin (or, for a refresh token a test has given another account, that
+// account) and says the Admin owns whatever folder is asked about. Requests
+// to the test's own server pass through; anything else (the Blob store) is
 // answered 404, which is how an empty store answers.
 type googleStandIn struct {
 	through http.RoundTripper
 
-	mu          sync.Mutex
+	mu sync.Mutex
+	// accounts names the Google account behind a refresh token, for the
+	// ones that are not the Admin's.
+	accounts    map[string]string
 	exchanges   []url.Values
 	foldersSeen []string
 	// revoked is the Admin having removed the app's access at Google: no
@@ -78,6 +87,16 @@ func (g *googleStandIn) otherHosts() []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return append([]string(nil), g.others...)
+}
+
+// grantedBy makes refreshToken a grant from the Google account email.
+func (g *googleStandIn) grantedBy(refreshToken, email string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.accounts == nil {
+		g.accounts = map[string]string{}
+	}
+	g.accounts[refreshToken] = email
 }
 
 // revoke removes the app's access, as the Admin can in their Google account.
@@ -105,7 +124,9 @@ func (g *googleStandIn) RoundTrip(req *http.Request) (*http.Response, error) {
 	switch {
 	case req.URL.Host == "oauth2.googleapis.com" && req.URL.Path == "/token":
 		_ = req.ParseForm()
-		status, body = http.StatusOK, `{"access_token":"ya29.refreshed","token_type":"Bearer","expires_in":3599}`
+		// The access token says which refresh token it was issued for, so
+		// Drive below can name the account behind it.
+		status, body = http.StatusOK, `{"access_token":"ya29.for:`+req.PostForm.Get("refresh_token")+`","token_type":"Bearer","expires_in":3599}`
 		if g.revoked {
 			status, body = http.StatusBadRequest, `{"error":"invalid_grant","error_description":"Token has been expired or revoked."}`
 		}
@@ -116,7 +137,11 @@ func (g *googleStandIn) RoundTrip(req *http.Request) (*http.Response, error) {
 	case g.revoked && req.URL.Host == "www.googleapis.com":
 		status, body = http.StatusUnauthorized, `{"error":{"code":401,"message":"Request had invalid authentication credentials.","status":"UNAUTHENTICATED"}}`
 	case req.URL.Host == "www.googleapis.com" && req.URL.Path == "/drive/v3/about":
-		status, body = http.StatusOK, `{"user":{"emailAddress":"admin@example.com"}}`
+		email := "admin@example.com"
+		if other, ok := g.accounts[strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ya29.for:")]; ok {
+			email = other
+		}
+		status, body = http.StatusOK, `{"user":{"emailAddress":"`+email+`"}}`
 	case req.URL.Host == "www.googleapis.com" && strings.HasPrefix(req.URL.Path, "/drive/v3/files/"):
 		g.foldersSeen = append(g.foldersSeen, strings.TrimPrefix(req.URL.Path, "/drive/v3/files/"))
 		status, body = http.StatusOK, `{"ownedByMe":true}`
@@ -190,7 +215,8 @@ func TestOnLocalhostThePulledVariablesOfADeploymentChangeNothing(t *testing.T) {
 // the real consent adapter, the real connection resolver and the local-file
 // Connection Store, with only Google replaced.
 func TestTheProductionWiringReconnectsOnLocalhost(t *testing.T) {
-	googleConfigured(t, "1//env-refresh-for-the-localhost-wiring-test")
+	const envRefresh = "1//env-refresh-for-the-localhost-wiring-test"
+	googleConfigured(t, envRefresh)
 	checkout := underVercelDev(t, "", "")
 	google := standInForGoogle(t)
 	srv := production(t)
@@ -198,6 +224,12 @@ func TestTheProductionWiringReconnectsOnLocalhost(t *testing.T) {
 		r.Host = "localhost:3000"
 		r.Header.Set("X-Forwarded-Proto", "http")
 	}
+
+	// The function is warm before the Reconnect: it has looked in the store,
+	// found nothing, and is running on the environment variable, which here
+	// is a grant from another Google account so the two can be told apart.
+	google.grantedBy(envRefresh, "before@example.com")
+	before := sendTo(t, srv, http.MethodGet, "", localhost, paired(t))
 
 	var started, status answer
 	var location string
@@ -209,6 +241,9 @@ func TestTheProductionWiringReconnectsOnLocalhost(t *testing.T) {
 		status = sendTo(t, srv, http.MethodGet, "", localhost, paired(t))
 	})
 
+	if want := (map[string]any{"connected": true, "email": "before@example.com", "canReconnect": true}); before.status != http.StatusOK || !reflect.DeepEqual(before.body, want) {
+		t.Fatalf("before the Reconnect: status = %d body = %s, want 200 %v", before.status, before.raw, want)
+	}
 	consent, err := url.Parse(fmt.Sprint(started.body["url"]))
 	if err != nil || started.status != http.StatusOK || consent.Host != "accounts.google.com" || consent.Query().Get("redirect_uri") != "http://localhost:3000/api/google-connection" {
 		t.Fatalf("start: status = %d body = %s, want Google's consent screen returning to localhost", started.status, started.raw)
@@ -232,9 +267,12 @@ func TestTheProductionWiringReconnectsOnLocalhost(t *testing.T) {
 	if len(google.foldersSeen) != 1 || google.foldersSeen[0] != productionFolder {
 		t.Errorf("ownership asked about %v, want the Household's folder", google.foldersSeen)
 	}
+	// The Status that follows the Return lands on the instance that saved,
+	// and must name the account just connected, not the one it held before
+	// (spec, user story 15).
 	want := map[string]any{"connected": true, "email": "admin@example.com", "canReconnect": true}
 	if status.status != http.StatusOK || !reflect.DeepEqual(status.body, want) {
-		t.Errorf("status = %d body = %s, want 200 %v", status.status, status.raw, want)
+		t.Errorf("after the Reconnect: status = %d body = %s, want 200 %v", status.status, status.raw, want)
 	}
 	for _, secret := range []string{"4/0CodeFromTheWiringTest", grantedRefresh, productionClientSecret, consent.Query().Get("state"), "ya29."} {
 		if strings.Contains(output, secret) {

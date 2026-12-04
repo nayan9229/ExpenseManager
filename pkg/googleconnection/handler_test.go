@@ -32,6 +32,9 @@ type fixture struct {
 	consent *googleconsent.Fake
 	store   *connectionstore.Memory
 	srv     *httptest.Server
+	// reconnections are the Google Connections the function said it had
+	// just saved, in order.
+	reconnections []connectionstore.Connection
 }
 
 // newFixture starts the function. Each configure may change the Service
@@ -44,6 +47,7 @@ func newFixture(t *testing.T, configure ...func(*googleconnection.Service)) *fix
 		Consent:     f.consent,
 		Connections: connectionstore.Choice{Kind: connectionstore.Blob, Store: f.store},
 		FolderID:    householdFolder,
+		Reconnected: func(conn connectionstore.Connection) { f.reconnections = append(f.reconnections, conn) },
 	}
 	for _, change := range configure {
 		change(&svc)

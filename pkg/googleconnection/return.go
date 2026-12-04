@@ -100,6 +100,9 @@ func finish(build func(*http.Request) (Service, error), r *http.Request) outcome
 	if err := store.Save(r.Context(), granted); err != nil && !holds(r.Context(), store, granted) {
 		return failed
 	}
+	if s.Reconnected != nil {
+		s.Reconnected(granted)
+	}
 	return reconnected
 }
 

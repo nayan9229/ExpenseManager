@@ -210,6 +210,35 @@ func (w *walk) read() {
 	}
 }
 
+// Reconnected tells the function instance that a Reconnect it has just
+// handled saved conn to the Connection Store. The instance holds conn from
+// then on, as if it had read the store that moment, so the Admin's next
+// request to it is answered as the account just connected. Without this it
+// would go on using what it held until Google rejected that, which after a
+// Reconnect on a healthy Household is never.
+//
+// Other function instances are out of reach from here by design: they pick
+// the Reconnect up by the rules of Token.
+func (r *Resolver) Reconnected(conn connectionstore.Connection) {
+	held.Lock()
+	defer held.Unlock()
+	held.loaded, held.readAt, held.refreshToken = true, r.now(), conn.RefreshToken
+}
+
+// ColdStart makes the next request the first this function instance has
+// seen: it forgets the stored Google Connection the instance holds and its
+// access tokens. Nothing in production calls it. It is for tests that drive
+// the production wiring from another package, where one test would
+// otherwise inherit the instance the last one left behind.
+func ColdStart() {
+	held.Lock()
+	held.loaded, held.readAt, held.refreshToken = false, time.Time{}, ""
+	held.Unlock()
+	tokenSources.Lock()
+	tokenSources.byToken = nil
+	tokenSources.Unlock()
+}
+
 // drop makes the instance stop holding refreshToken as its stored Google
 // Connection, if that is the one it holds.
 func drop(refreshToken string) {

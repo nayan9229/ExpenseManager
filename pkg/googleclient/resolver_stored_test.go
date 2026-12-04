@@ -231,6 +231,38 @@ func TestAWarmInstancePicksUpAReconnectMadeElsewhere(t *testing.T) {
 	}
 }
 
+// The instance that handled a Reconnect is the one the Admin's next request
+// normally reaches, and it has to answer as the account just connected
+// (spec, user story 15). It was told what it saved, so it uses that at once:
+// it does not wait for Google to reject what it held, which on a healthy
+// Household (a rehearsal Reconnect) would be never.
+func TestAnInstanceToldOfAReconnectItSavedUsesItAtOnce(t *testing.T) {
+	const replaced = "1//0replaced-by-the-reconnect"
+	google := newFakeGoogle(t)
+	google.expiresIn = 1
+	store := holding(t, replaced)
+	if _, err := google.request(context.Background(), fromTheEnvironment, store).Token(); err != nil {
+		t.Fatal(err)
+	}
+	saved := connectionstore.Connection{RefreshToken: fromAReconnect, Email: "admin@example.com", ReconnectedAt: time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC)}
+	if err := store.Save(context.Background(), saved); err != nil {
+		t.Fatal(err)
+	}
+
+	google.request(context.Background(), fromTheEnvironment, store).Reconnected(saved)
+
+	token, err := google.request(context.Background(), fromTheEnvironment, store).Token()
+	if err != nil || token.AccessToken != "ya29.fresh" {
+		t.Fatalf("token = %+v err = %v, want the access token Google issued", token, err)
+	}
+	if got := google.presented(); !slices.Equal(got, []string{replaced, fromAReconnect}) {
+		t.Errorf("refresh tokens presented to Google = %q, want the replaced one before the Reconnect and the Reconnect's after", got)
+	}
+	if store.Loads != 1 {
+		t.Errorf("the store was read %d times, want only the cold start's read: the instance knows what it saved", store.Loads)
+	}
+}
+
 func TestWhenGoogleRejectsEveryCandidateTheGoogleConnectionIsDisconnected(t *testing.T) {
 	google := newFakeGoogle(t)
 	google.rejects(fromAReconnect, fromTheEnvironment)

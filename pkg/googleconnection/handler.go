@@ -43,6 +43,11 @@ type Service struct {
 	// Preview is true on a Vercel Preview deployment, where Google would
 	// refuse the return address and so no Reconnect is offered.
 	Preview bool
+	// Reconnected, when set, is called with the new Google Connection once
+	// a Reconnect has saved it to the Connection Store, and never for one
+	// that was not saved. Production wires it to the connection resolver,
+	// so the function instance that saved it uses it at once.
+	Reconnected func(connectionstore.Connection)
 }
 
 // Status is the answer to a Status request.
@@ -106,7 +111,8 @@ func fromEnv(r *http.Request) (Service, error) {
 		// variable is whatever the developer's .env holds, `preview`
 		// included once a deployment's variables have been pulled, so the
 		// local file having been chosen is what says "not a deployment".
-		Preview: os.Getenv("VERCEL_ENV") == "preview" && d.Connections.Kind != connectionstore.LocalFile,
+		Preview:     os.Getenv("VERCEL_ENV") == "preview" && d.Connections.Kind != connectionstore.LocalFile,
+		Reconnected: d.Resolver.Reconnected,
 	}, nil
 }
 

@@ -66,11 +66,26 @@ func (f *fixture) comeBack(t *testing.T, query url.Values, prepare ...func(*http
 	return a.header.Get("Location")
 }
 
-// unchanged asserts the Connection Store still holds previous, exactly.
+// unchanged asserts the Connection Store still holds previous, exactly, and
+// that the function did not say it had saved anything.
 func (f *fixture) unchanged(t *testing.T) {
 	t.Helper()
 	if conn, found := f.stored(t); !found || conn != previous {
 		t.Errorf("stored = %+v (found %v), want the previous Google Connection untouched", conn, found)
+	}
+	if len(f.reconnections) != 0 {
+		t.Errorf("the function reported %d saved Google Connections, want none for a Reconnect that did not happen", len(f.reconnections))
+	}
+}
+
+// reported asserts the function said, once, that it had just saved what the
+// Connection Store now holds: that is what lets the instance that saved it
+// use it at once.
+func (f *fixture) reported(t *testing.T) {
+	t.Helper()
+	conn, found := f.stored(t)
+	if !found || len(f.reconnections) != 1 || f.reconnections[0] != conn {
+		t.Errorf("the function reported %+v as saved, want the stored Google Connection, once: %+v", f.reconnections, conn)
 	}
 }
 
@@ -408,6 +423,7 @@ func TestASaveThatReportsAFailureButLandedIsAReconnect(t *testing.T) {
 	if conn, found := f.stored(t); !found || conn.RefreshToken != newRefresh || conn.Email != "admin@example.com" {
 		t.Errorf("stored = %+v (found %v), want the new Google Connection", conn, found)
 	}
+	f.reported(t)
 }
 
 // Only the store holding exactly what was sent makes a failed save a
@@ -471,4 +487,5 @@ func TestAReconnectByTheFoldersOwnerSavesTheNewGoogleConnection(t *testing.T) {
 	if len(f.consent.Exchanges) != 1 || f.consent.Exchanges[0] != want[0] {
 		t.Errorf("exchanges = %+v, want %+v", f.consent.Exchanges, want)
 	}
+	f.reported(t)
 }
