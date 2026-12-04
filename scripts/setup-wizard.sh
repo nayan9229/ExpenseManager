@@ -207,6 +207,14 @@ PROJECT_DIR="${PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 VERCEL_PROJECT="${VERCEL_PROJECT:-family-expenses}"
 VERCEL_SCOPE="${VERCEL_SCOPE:-}"
 [[ "$ENV_FILE" == ".env" ]] && ENV_FILE="$PROJECT_DIR/.env"
+# The private Vercel Blob store that holds the stored Google Connection
+# (stage 14). Override with BLOB_STORE_NAME=... BLOB_STORE_REGION=...
+BLOB_STORE_NAME="${BLOB_STORE_NAME:-google-connection}"
+BLOB_STORE_REGION="${BLOB_STORE_REGION:-bom1}"
+# Where Google sends the Admin back to after a Reconnect: this path on the
+# app's own origin. Both full addresses go on the OAuth client (stage 15).
+RETURN_PATH="/api/google-connection"
+LOCAL_RETURN_ADDRESS="http://localhost:3000$RETURN_PATH"
 
 # ask_required KEY "Prompt": like ask, but re-asks while the answer is blank.
 ask_required() {
@@ -242,9 +250,102 @@ push_vercel_env() {
   fi
 }
 
+# stop_wizard "why" ["more"...] ends the run at a blocking stage: the reason as
+# a warning, any further lines as notes, then exit 1. Nothing saved so far is
+# lost; the Admin fixes the cause and re-runs.
+stop_wizard() {
+  local line
+  printf '\n'
+  warn "$1"
+  shift
+  for line in "$@"; do note "$line"; done
+  if (( ${#WRITTEN_ENV[@]} )); then note "Already saved in $ENV_FILE: ${WRITTEN_ENV[*]}"; fi
+  note "Nothing is lost. Re-run this wizard afterwards: Enter keeps every saved value."
+  printf '\n'
+  exit 1
+}
+
+# The Vercel CLI used for `vercel storage` (stage 14). Those commands were
+# proven on CLI 68.6.0, so pick_storage_cli swaps an older installed CLI for
+# `npx vercel@latest`, which acts as the same Vercel account.
+STORAGE_CLI=(vercel)
+STORAGE_CLI_MIN="68.6.0"
+
+# pick_storage_cli sets STORAGE_CLI. Fails when the installed CLI is older than
+# STORAGE_CLI_MIN and there is no npx to fetch a newer one with.
+pick_storage_cli() {
+  local have major minor rest
+  have=$(vercel --version 2>/dev/null | tail -n1) || have=""
+  major="${have%%.*}"; rest="${have#*.}"; minor="${rest%%.*}"
+  if [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] \
+     && (( major > 68 || (major == 68 && minor >= 6) )); then
+    STORAGE_CLI=(vercel)
+    return 0
+  fi
+  command -v npx >/dev/null 2>&1 || return 1
+  STORAGE_CLI=(npx --yes vercel@latest)
+  note "Installed Vercel CLI '${have:-unknown}' is older than $STORAGE_CLI_MIN: this stage uses 'npx vercel@latest' (same Vercel account)."
+}
+
+# run_storage ARGS... runs `vercel storage ARGS...` in the linked project.
+run_storage() { "${STORAGE_CLI[@]}" --cwd "$PROJECT_DIR" storage "$@"; }
+
+# blob_store_row prints the linked project's row of `vercel storage status`
+# for its Blob store: store, product, project, environments, credential mode
+# and variable names (names only, never values). The row that lists
+# BLOB_STORE_ID wins; otherwise the row of the store named BLOB_STORE_NAME.
+# 0 found, 1 no such connection, 2 when Vercel could not be asked. Read-only.
+blob_store_row() {
+  local out row
+  out=$(run_storage status 2>&1) || return 2
+  row=$(grep -E '(^|[^A-Z0-9_])BLOB_STORE_ID([^A-Z0-9_]|$)' <<< "$out" | head -n1) \
+    || row=$(grep -E "^[[:space:]]*${BLOB_STORE_NAME}[[:space:]]" <<< "$out" | head -n1) \
+    || return 1
+  printf '%s' "$row"
+}
+
+# row_cell ROW N prints the Nth cell of such a row (cells are two or more
+# spaces apart): 1 store, 4 environments, 5 credential mode, 6 variable names.
+row_cell() { awk -F'  +' -v n="$2" '{ sub(/^ +/, ""); print $n }' <<< "$1"; }
+
+# blob_row_ready ROW: is that connection what the app needs? Production and
+# Preview, the functions' own short-lived Vercel identity (OIDC) with no
+# static credential, and the store named in BLOB_STORE_ID.
+blob_row_ready() {
+  local environments credentials names
+  environments=$(row_cell "$1" 4); credentials=$(row_cell "$1" 5); names=$(row_cell "$1" 6)
+  [[ "$environments" == *production* && "$environments" == *preview* ]] || return 1
+  [[ "$credentials" == "oidc (no static credentials)" ]] || return 1
+  grep -qE '(^|[^A-Z0-9_])BLOB_STORE_ID([^A-Z0-9_]|$)' <<< "$names"
+}
+
+# blob_store_exists: is there a Blob store named BLOB_STORE_NAME in this Vercel
+# scope, connected or not? 0 yes, 1 no, 2 when Vercel could not be asked.
+blob_store_exists() {
+  local out
+  out=$(run_storage list --type blob --json 2>/dev/null) || return 2
+  grep -qE "\"name\"[[:space:]]*:[[:space:]]*\"$BLOB_STORE_NAME\"" <<< "$out"
+}
+
+# app_origin "text" prints the https origin of a pasted app address: no path,
+# query or trailing slash, host in lower case. Prints nothing for a blank one.
+app_origin() {
+  local a="$1"
+  a="${a#"${a%%[![:space:]]*}"}"
+  a="${a%"${a##*[![:space:]]}"}"
+  a="${a#http://}"
+  a="${a#https://}"
+  a="${a%%[/?#]*}"
+  a=$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]')
+  if [[ -n "$a" ]]; then printf 'https://%s' "$a"; fi
+}
+
+# show_address URL prints an address on a line of its own, to be copied whole.
+show_address() { printf '\n      %s%s%s%s\n\n' "$BOLD" "$GREEN" "$1" "$RESET"; }
+
 run_wizard() {
 
-TOTAL_STAGES=14
+TOTAL_STAGES=16
 
 if [[ ! -d "$PROJECT_DIR" ]]; then
   warn "project directory not found: $PROJECT_DIR  (set PROJECT_DIR=... and re-run)"
@@ -290,7 +391,8 @@ pause "Sheets API enabled? Press Enter."
 
 # ── 4. OAuth consent screen → production ─────────────────────────────────
 stage "Google Cloud: OAuth consent screen, published to production"
-warn "A project left in 'Testing' revokes its refresh tokens every 7 days. Publishing makes the token permanent."
+warn "A project left in 'Testing' revokes its refresh tokens every 7 days, so the Google Connection would die"
+warn "every week. Publishing makes it permanent. The wizard goes no further until this is done."
 say "Only you will ever consent on this screen, so you do not need to submit it for Google verification."
 open_url "https://console.cloud.google.com/auth/overview?project=$GCP_PROJECT_ID"
 step "If the console asks you to configure the app first: App name 'Family Expense Manager', your Gmail as"
@@ -300,11 +402,11 @@ step "  older layout it is on the OAuth consent screen page. Click 'Publish app'
 note "Google reshuffles this console often. If the page differs, look for 'Publishing status' / 'Publish app'"
 note "under APIs & Services → OAuth consent screen, or Google Auth Platform → Audience."
 if confirm "Does the publishing status now read 'In production'?"; then
-  say "Good: refresh tokens minted from this project will not expire."
+  say "Good: a Google Connection made from this project does not expire after 7 days."
 else
-  warn "Not published: a refresh token minted now will stop working after 7 days."
-  SKIPPED+=("Publish the OAuth consent screen (project $GCP_PROJECT_ID) to production, then redo the refresh-token stage")
-  pause
+  stop_wizard "The consent screen is not 'In production', so the wizard stops here." \
+    "A refresh token minted now, or a Google Connection made by Reconnect, would stop working after 7 days." \
+    "Publish the consent screen of project $GCP_PROJECT_ID ('Publish app' → 'Push to production') first."
 fi
 
 # ── 5. OAuth client ──────────────────────────────────────────────────────
@@ -315,7 +417,9 @@ step "  Clients instead, look for '+ Create client' there; the fields are the sa
 step "Application type: Web application.  Name: Expense Manager Web Client."
 step "Under 'Authorized redirect URIs' click '+ Add URI' and paste exactly (no trailing slash):"
 note "https://developers.google.com/oauthplayground"
+note "(The app's own two return addresses for Reconnect join this list in stage 15.)"
 step "Click Create. A dialog shows the Client ID and the Client secret."
+note "On a re-run the client already exists: open it to copy the Client ID, and press Enter to keep both values."
 ask_required GOOGLE_CLIENT_ID "Paste the Client ID:"
 [[ "$GOOGLE_CLIENT_ID" == *.apps.googleusercontent.com ]] \
   || warn "expected something ending in .apps.googleusercontent.com; double-check what you pasted"
@@ -325,8 +429,9 @@ write_env GOOGLE_CLIENT_SECRET "$GOOGLE_CLIENT_SECRET"
 
 # ── 6. Refresh token ─────────────────────────────────────────────────────
 stage "OAuth Playground: mint the permanent refresh token"
-say "The backend uses this token to act as your Google account on Drive and Sheets."
-warn "If the consent screen is not yet 'In production' (stage 4), this token dies in 7 days."
+say "The backend uses this token to act as your Google account on Drive and Sheets. It is the Household's"
+say "first Google Connection, and the fallback once the Admin has used Reconnect in Admin Mode."
+note "Minting a new one is also the way out when the Google Connection is dead and Admin Mode cannot be reached."
 open_url "https://developers.google.com/oauthplayground/"
 step "Click the gear icon (OAuth 2.0 configuration) top-right → tick 'Use your own OAuth credentials'"
 step "  → paste the Client ID and Client secret from the previous stage → Close."
@@ -473,7 +578,128 @@ else
   fi
 fi
 
-# ── 14. Vercel env vars ──────────────────────────────────────────────────
+# ── 14. Blob store for the Google Connection ─────────────────────────────
+stage "Vercel: the store for the Google Connection"
+say "Reconnect (Admin Mode → Reconnect Google) saves the new Google Connection in a private Vercel Blob store"
+say "connected to this project and shared by Production and Preview. Without it the app still runs on"
+say "GOOGLE_REFRESH_TOKEN, but offers no Reconnect."
+note "Connecting the store makes Vercel set BLOB_STORE_ID on both environments. It names the store and is not a"
+note "secret; nothing goes into $ENV_FILE (on localhost a Reconnect is saved to .google-connection.local.json)."
+STORE_ENVS=(--environment production --environment preview)
+STORE_NEEDED="production, preview · oidc (no static credentials) · BLOB_STORE_ID"
+STORE_BY_HAND="Store for the Google Connection: re-run this wizard (it resumes from what exists), or see SETUP_GUIDE.md step 6. 'vercel storage status' must show: $STORE_NEEDED"
+if (( ! VERCEL_READY )); then
+  say "Vercel is not ready (see the previous stage), so the store was not looked at."
+  SKIPPED+=("$STORE_BY_HAND")
+elif ! pick_storage_cli; then
+  warn "The installed Vercel CLI is older than $STORAGE_CLI_MIN and there is no npx, so the store was not looked at."
+  note "Upgrade it (npm i -g vercel@latest) and re-run this wizard."
+  SKIPPED+=("$STORE_BY_HAND")
+else
+  STORE="$BLOB_STORE_NAME"; STORE_PLAN=""; STORE_ROW=""; STORE_RC=0
+  STORE_ROW=$(blob_store_row) || STORE_RC=$?
+  if (( STORE_RC == 2 )); then
+    warn "Could not read this project's storage connections ('vercel storage status'), so nothing was changed."
+    SKIPPED+=("$STORE_BY_HAND")
+  elif (( STORE_RC == 0 )) && blob_row_ready "$STORE_ROW"; then
+    say "Already connected, so there is nothing to create:"
+    note "store '$(row_cell "$STORE_ROW" 1)' · $(row_cell "$STORE_ROW" 4) · $(row_cell "$STORE_ROW" 5) · $(row_cell "$STORE_ROW" 6)"
+    note "(BLOB_WEBHOOK_PUBLIC_KEY comes with the connection; the app does not use it.)"
+  elif (( STORE_RC == 0 )); then
+    STORE=$(row_cell "$STORE_ROW" 1); STORE_PLAN="update"
+    warn "The store '$STORE' is connected to this project, but not the way the app needs:"
+    note "now:    $(row_cell "$STORE_ROW" 4) · $(row_cell "$STORE_ROW" 5) · $(row_cell "$STORE_ROW" 6)"
+    note "needed: $STORE_NEEDED"
+    say "This changes the connection, and removes a static read-write token variable if one was added:"
+    note "vercel storage update $STORE --auth oidc ${STORE_ENVS[*]} --yes"
+  else
+    STORE_EXISTS=0
+    blob_store_exists || STORE_EXISTS=$?
+    case "$STORE_EXISTS" in
+      0) STORE_PLAN="connect"
+         say "A store named '$STORE' exists but is not connected to this project. This connects it; nothing new is created:" ;;
+      1) STORE_PLAN="create"
+         say "No store yet. This creates the private store '$STORE' in region $BLOB_STORE_REGION (a region cannot be"
+         say "changed later) and connects it to this project for Production and Preview:"
+         note "vercel storage create $STORE --type blob --access private --region $BLOB_STORE_REGION" ;;
+      *) warn "Could not list the Blob stores ('vercel storage list'), so nothing was changed."
+         SKIPPED+=("$STORE_BY_HAND") ;;
+    esac
+    if [[ -n "$STORE_PLAN" ]]; then note "vercel storage connect $STORE ${STORE_ENVS[*]} --yes"; fi
+  fi
+  if [[ -n "$STORE_PLAN" ]]; then
+    if confirm "Run that in $PROJECT_DIR now?"; then
+      STORE_RAN=1
+      case "$STORE_PLAN" in
+        update)  run_storage update "$STORE" --auth oidc "${STORE_ENVS[@]}" --yes || STORE_RAN=0 ;;
+        connect) run_storage connect "$STORE" "${STORE_ENVS[@]}" --yes || STORE_RAN=0 ;;
+        create)  { run_storage create "$STORE" --type blob --access private --region "$BLOB_STORE_REGION" \
+                     && run_storage connect "$STORE" "${STORE_ENVS[@]}" --yes; } || STORE_RAN=0 ;;
+      esac
+      # Whatever the commands said, believe only what Vercel now reports.
+      STORE_ROW=""; STORE_RC=0
+      STORE_ROW=$(blob_store_row) || STORE_RC=$?
+      if (( STORE_RC == 0 )) && blob_row_ready "$STORE_ROW"; then
+        say "Connected: $(row_cell "$STORE_ROW" 4) · $(row_cell "$STORE_ROW" 5) · $(row_cell "$STORE_ROW" 6)"
+        note "The functions see BLOB_STORE_ID from the next deployment (the last stage reminds you to redeploy)."
+      else
+        if (( ! STORE_RAN )); then warn "The Vercel command failed (see its message above)."; fi
+        warn "The store is not connected the way the app needs yet."
+        if (( STORE_RC == 0 )); then
+          STORE=$(row_cell "$STORE_ROW" 1)
+          note "now:    $(row_cell "$STORE_ROW" 4) · $(row_cell "$STORE_ROW" 5) · $(row_cell "$STORE_ROW" 6)"
+          note "needed: $STORE_NEEDED"
+          note "Fix it in $PROJECT_DIR with:  vercel storage update $STORE --auth oidc ${STORE_ENVS[*]} --yes"
+          SKIPPED+=("Store for the Google Connection: 'vercel storage update $STORE --auth oidc ${STORE_ENVS[*]} --yes', then 'vercel storage status' must show: $STORE_NEEDED")
+        else
+          SKIPPED+=("$STORE_BY_HAND")
+        fi
+      fi
+    else
+      note "Not run. The app works without the store; it then offers no Reconnect."
+      SKIPPED+=("$STORE_BY_HAND")
+    fi
+  fi
+fi
+pause
+
+# ── 15. Return addresses on the OAuth client ─────────────────────────────
+stage "Google Cloud: the app's return addresses for Reconnect"
+say "During a Reconnect the Admin approves on Google's own screen and Google sends them back to the app,"
+say "but only to an address listed on the OAuth client. Two are needed: Production and localhost."
+note "Preview deployments get none on purpose: Reconnect is not offered there."
+say "First, the address the Household opens the app at (the production domain)."
+note "'vercel project ls' lists it as the Latest Production URL. Not deployed yet? Leave it blank, deploy, then"
+note "re-run this wizard: Enter keeps every saved value and brings you back here."
+APP_ADDRESS=""
+ask APP_ADDRESS "Production address, e.g. https://family-expenses.vercel.app (Enter to leave blank):"
+PRODUCTION_RETURN_ADDRESS=$(app_origin "$APP_ADDRESS")
+if [[ -n "$PRODUCTION_RETURN_ADDRESS" ]]; then PRODUCTION_RETURN_ADDRESS+="$RETURN_PATH"; fi
+open_url "https://console.cloud.google.com/apis/credentials?project=$GCP_PROJECT_ID"
+step "Under 'OAuth 2.0 Client IDs' click the client 'Expense Manager Web Client', the one whose Client ID is"
+note "$GOOGLE_CLIENT_ID"
+note "(In the Google Auth Platform layout the same list is under Clients.)"
+pause "Client page open? Press Enter."
+step "Find 'Authorized redirect URIs'. Leave https://developers.google.com/oauthplayground on the list."
+note "An address below that is already on the list stays as it is: never add one twice."
+if [[ -n "$PRODUCTION_RETURN_ADDRESS" ]]; then
+  step "Click '+ Add URI' and paste the Production address exactly (no trailing slash):"
+  show_address "$PRODUCTION_RETURN_ADDRESS"
+  pause "On the list? Press Enter."
+fi
+step "Click '+ Add URI' and paste the localhost address exactly:"
+show_address "$LOCAL_RETURN_ADDRESS"
+pause "On the list? Press Enter."
+step "Click Save at the bottom of the page."
+note "Google can take from a few minutes to a few hours to apply the change."
+if ! confirm "Saved, with every address above on the list?"; then
+  SKIPPED+=("OAuth client (project $GCP_PROJECT_ID): add the return address(es) ${PRODUCTION_RETURN_ADDRESS:+$PRODUCTION_RETURN_ADDRESS and }$LOCAL_RETURN_ADDRESS under 'Authorized redirect URIs'")
+fi
+if [[ -z "$PRODUCTION_RETURN_ADDRESS" ]]; then
+  SKIPPED+=("OAuth client: after the first deploy, re-run this wizard to add the Production return address https://<production domain>$RETURN_PATH (unless it is already there)")
+fi
+
+# ── 16. Vercel env vars ──────────────────────────────────────────────────
 stage "Vercel: push the environment variables"
 VERCEL_PUBLIC=(GOOGLE_DRIVE_FOLDER_ID GOOGLE_CLIENT_ID GOOGLE_SHEET_ID GEMINI_MODEL)
 VERCEL_SECRET=(GOOGLE_CLIENT_SECRET GOOGLE_REFRESH_TOKEN GEMINI_API_KEY FAMILY_ACCESS_CODE JWT_SECRET)
@@ -481,6 +707,7 @@ if (( VERCEL_READY )); then
   say "Pushes every value saved in $ENV_FILE to the production and preview environments; existing"
   say "Vercel values with the same name are overwritten. Blank values (e.g. GOOGLE_SHEET_ID) are skipped."
   say "Secrets are stored as Sensitive: Vercel never shows them again, so $ENV_FILE is your copy."
+  note "BLOB_STORE_ID is not among them: Vercel sets it itself where the store is connected (stage 14)."
   if confirm "Push $(( ${#VERCEL_PUBLIC[@]} + ${#VERCEL_SECRET[@]} )) variables to Vercel production and preview now?"; then
     for name in "${VERCEL_PUBLIC[@]}"; do
       if [[ -z "${!name}" ]]; then note "skipping $name (blank)"; continue; fi

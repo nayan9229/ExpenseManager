@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nayan9229/ExpenseManager/pkg/googleerror"
 	"github.com/nayan9229/ExpenseManager/pkg/httpjson"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 )
@@ -169,11 +170,12 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 }
 
 // writeLedgerError maps a Ledger failure onto the envelope: a missing
-// Ledger asks for Bootstrap, anything else is Google's fault.
+// Ledger asks for Bootstrap, anything else is Google's fault and is
+// reported the way every function reports it (googleerror.Write).
 func writeLedgerError(w http.ResponseWriter, err error) {
 	if errors.Is(err, ledger.ErrNotFound) {
 		httpjson.WriteError(w, http.StatusNotFound, "LEDGER_NOT_FOUND", "The Ledger is missing; run Bootstrap")
 		return
 	}
-	httpjson.WriteError(w, http.StatusBadGateway, "GOOGLE_ERROR", err.Error())
+	googleerror.Write(w, err)
 }

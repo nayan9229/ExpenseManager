@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nayan9229/ExpenseManager/pkg/googleclient"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/ocr"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
@@ -462,6 +464,36 @@ func TestFailuresUpstreamAre502(t *testing.T) {
 			t.Fatalf("status = %d body = %s, want 502 GOOGLE_ERROR", a.status, a.raw)
 		}
 	})
+}
+
+func TestADeadGoogleConnectionIsReportedWithNothingFromGoogle(t *testing.T) {
+	// What the Receipt Store or the Ledger fails with in production: the
+	// Household's folder ID and Google's address wrapped around the
+	// disconnected error.
+	dead := fmt.Errorf(`drive: list "Receipts" under %s: Get "https://www.googleapis.com/drive/v3/files?q=parents": %w: oauth2: "invalid_grant" "Token has been expired or revoked."`, householdID, googleclient.ErrDisconnected)
+	for name, fail := range map[string]func(*fixture){
+		"the Receipt Store fails": func(f *fixture) { f.store.Err = dead },
+		"the Ledger fails":        func(f *fixture) { f.ledger.Err = dead },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			fail(f)
+
+			a := f.read(t, f.receiptID)
+
+			if a.status != http.StatusBadGateway || a.body["code"] != "GOOGLE_DISCONNECTED" {
+				t.Fatalf("status = %d body = %s, want 502 GOOGLE_DISCONNECTED", a.status, a.raw)
+			}
+			for _, leak := range []string{householdID, "http", "googleapis", "invalid_grant"} {
+				if strings.Contains(a.raw, leak) {
+					t.Errorf("body = %s, which must not contain %q", a.raw, leak)
+				}
+			}
+			if len(f.model.Seen) != 0 {
+				t.Errorf("the model was sent %d receipts, want none", len(f.model.Seen))
+			}
+		})
+	}
 }
 
 func TestTheRequestMustBePairedPOSTWithAFileID(t *testing.T) {

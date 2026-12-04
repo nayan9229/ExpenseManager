@@ -14,6 +14,7 @@ import (
 
 	"github.com/nayan9229/ExpenseManager/pkg/deps"
 	"github.com/nayan9229/ExpenseManager/pkg/endpoint"
+	"github.com/nayan9229/ExpenseManager/pkg/googleerror"
 	"github.com/nayan9229/ExpenseManager/pkg/httpjson"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
@@ -101,12 +102,12 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 
 	folder, err := s.Store.EnsureFolder(ctx, s.FolderID, ReceiptsFolderName)
 	if err != nil {
-		googleFailed(w, err)
+		googleerror.Write(w, err)
 		return
 	}
 	ensured, err := s.Ledger.Ensure(ctx)
 	if err != nil {
-		googleFailed(w, err)
+		googleerror.Write(w, err)
 		return
 	}
 	report := Report{
@@ -134,7 +135,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 
 	snap, err := s.Ledger.Read(ctx, ledger.Members, ledger.Categories)
 	if err != nil {
-		googleFailed(w, err)
+		googleerror.Write(w, err)
 		return
 	}
 	for _, tab := range []ledger.Tab{ledger.Members, ledger.Categories} {
@@ -143,7 +144,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		rows := seedRows(tab)
 		if err := s.Ledger.Append(ctx, tab, rows); err != nil {
-			googleFailed(w, err)
+			googleerror.Write(w, err)
 			return
 		}
 		report.Seeded[tab] = len(rows)
@@ -161,12 +162,6 @@ func hasRows(rows [][]string) bool {
 		}
 	}
 	return false
-}
-
-// googleFailed reports a Drive or Sheets failure. The upstream message is
-// passed through: this is a family app and the Admin is the one debugging.
-func googleFailed(w http.ResponseWriter, err error) {
-	httpjson.WriteError(w, http.StatusBadGateway, "GOOGLE_ERROR", err.Error())
 }
 
 // Handler is the production entry point: the Session is checked first, then

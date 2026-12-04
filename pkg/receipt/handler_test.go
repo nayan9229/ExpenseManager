@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nayan9229/ExpenseManager/pkg/googleclient"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/receipt"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
@@ -330,6 +332,30 @@ func TestAPDFReceiptIsServedAsAPDF(t *testing.T) {
 
 	if a.status != http.StatusOK || a.header.Get("Content-Type") != "application/pdf" || !bytes.Equal(a.raw, pdf) {
 		t.Fatalf("got %d %q %q, want 200 application/pdf with the bytes", a.status, a.header.Get("Content-Type"), a.raw)
+	}
+}
+
+func TestADeadGoogleConnectionIsReportedWithNothingFromGoogleAndIsNotCached(t *testing.T) {
+	for name, query := range map[string]string{"the Receipt": "", "its thumbnail": "&thumb=1"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			id := saveReceipt(t, f, receiptstore.FakeFile{ID: "receipt-1", Name: "x.jpg", MIMEType: "image/jpeg", Content: photo})
+			// What the Receipt Store fails with in production: the
+			// Household's folder ID and Google's address wrapped around the
+			// disconnected error.
+			f.store.Err = fmt.Errorf(`drive: get %q under %s: Get "https://www.googleapis.com/drive/v3/files/receipt-1": %w: oauth2: "invalid_grant" "Token has been expired or revoked."`, id, householdID, googleclient.ErrDisconnected)
+
+			a := get(t, f, http.MethodGet, "?id="+id+query, pairedCookie(t))
+
+			if a.status != http.StatusBadGateway || a.body["code"] != "GOOGLE_DISCONNECTED" || a.header.Get("Cache-Control") != "no-store" {
+				t.Fatalf("got %d %s Cache-Control %q, want 502 GOOGLE_DISCONNECTED no-store", a.status, a.raw, a.header.Get("Cache-Control"))
+			}
+			for _, leak := range []string{householdID, "http", "googleapis", "invalid_grant"} {
+				if bytes.Contains(a.raw, []byte(leak)) {
+					t.Errorf("body = %s, which must not contain %q", a.raw, leak)
+				}
+			}
+		})
 	}
 }
 
