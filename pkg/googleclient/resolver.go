@@ -28,6 +28,12 @@ var ErrDisconnected = errors.New("googleclient: the Google Connection is disconn
 // Today it answers with GOOGLE_REFRESH_TOKEN only; the Connection Store it
 // is given is not consulted yet.
 type Resolver struct {
+	// ctx is the request's context, for Connection Store reads only: it
+	// carries the credential the store authenticates with
+	// (connectionstore.CredentialFrom), which is valid for this request
+	// alone. oauth2.TokenSource has no context parameter, so it is held
+	// here. Access tokens are never minted with it; see refreshing.
+	ctx context.Context
 	cfg Config
 	// store is the deployment's Connection Store, nil when it has none.
 	store connectionstore.Store
@@ -35,11 +41,12 @@ type Resolver struct {
 	tokenURL string
 }
 
-// NewResolver returns the resolver for a deployment configured by cfg whose
-// Connection Store is store (nil for none). It is cheap enough to build for
-// every request: the access tokens it mints are kept per function instance.
-func NewResolver(cfg Config, store connectionstore.Store) *Resolver {
-	return &Resolver{cfg: cfg, store: store, tokenURL: google.Endpoint.TokenURL}
+// NewResolver returns the resolver for one request: ctx is that request's
+// context, cfg the deployment's configuration and store its Connection Store
+// (nil for none). It is built for every request and is cheap: the access
+// tokens it mints are kept per function instance.
+func NewResolver(ctx context.Context, cfg Config, store connectionstore.Store) *Resolver {
+	return &Resolver{ctx: ctx, cfg: cfg, store: store, tokenURL: google.Endpoint.TokenURL}
 }
 
 // Token implements oauth2.TokenSource.
@@ -86,7 +93,8 @@ func (r *Resolver) refreshing(refreshToken string) oauth2.TokenSource {
 		Endpoint:     oauth2.Endpoint{TokenURL: r.tokenURL, AuthStyle: oauth2.AuthStyleInParams},
 		Scopes:       scopes,
 	}
-	// Background context: the cached source outlives any one request.
+	// Background context, never r.ctx: the cached source outlives any one
+	// request.
 	ts := oc.TokenSource(context.Background(), &oauth2.Token{RefreshToken: refreshToken})
 	tokenSources.byToken[key] = ts
 	return ts

@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+
+	"github.com/nayan9229/ExpenseManager/pkg/connectionstore"
 )
 
 // fakeGoogle stands in for Google's token endpoint and for the Drive and
@@ -49,18 +51,25 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 	return g
 }
 
-// services builds the Google client against g for a deployment whose
-// GOOGLE_REFRESH_TOKEN is refreshToken and which has no Connection Store.
-func (g *fakeGoogle) services(t *testing.T, refreshToken string) Services {
-	t.Helper()
-	resolver := NewResolver(Config{
+// resolver builds, for a request whose context is ctx, the resolver of a
+// deployment whose GOOGLE_REFRESH_TOKEN is refreshToken and which has no
+// Connection Store, with g as its Google.
+func (g *fakeGoogle) resolver(ctx context.Context, refreshToken string) *Resolver {
+	resolver := NewResolver(ctx, Config{
 		ClientID:      "id.apps.googleusercontent.com",
 		ClientSecret:  "GOCSPX-secret",
 		RefreshToken:  refreshToken,
 		DriveFolderID: "folder-123",
 	}, nil)
 	resolver.tokenURL = g.URL + "/token"
-	svc, err := NewServices(context.Background(), resolver)
+	return resolver
+}
+
+// services builds the Google client against g for a deployment whose
+// GOOGLE_REFRESH_TOKEN is refreshToken and which has no Connection Store.
+func (g *fakeGoogle) services(t *testing.T, refreshToken string) Services {
+	t.Helper()
+	svc, err := NewServices(context.Background(), g.resolver(context.Background(), refreshToken))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +153,36 @@ func TestOtherTokenFailuresAreNotTheDisconnectedError(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The access token a request mints is kept for the instance's later
+// requests, so minting it must not depend on the request that asked: that
+// request's context is cancelled the moment its answer is written.
+func TestAnAccessTokenIsStillMintedWhenTheRequestsContextIsOver(t *testing.T) {
+	google := newFakeGoogle(t)
+	over, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	token, err := google.resolver(over, "1//0outlives-the-request").Token()
+
+	if err != nil || token.AccessToken != "ya29.fresh" {
+		t.Fatalf("token = %+v err = %v, want the access token Google issued", token, err)
+	}
+}
+
+// The request's context is what carries the Connection Store's credential,
+// so the resolver has to hold on to it for the store reads it will make.
+// Nothing reads the store yet, so there is no behaviour to observe from
+// outside and this looks at what the resolver kept; the test that replaces
+// it asserts on what reached the store.
+func TestTheResolverKeepsTheRequestsContextForItsConnectionStoreReads(t *testing.T) {
+	ctx := connectionstore.WithCredential(context.Background(), "eyJ.function.oidc")
+
+	resolver := NewResolver(ctx, Config{RefreshToken: "1//0unused"}, connectionstore.NewMemory())
+
+	if got := connectionstore.CredentialFrom(resolver.ctx); got != "eyJ.function.oidc" {
+		t.Errorf("credential in the kept context = %q, want the request's", got)
 	}
 }
 

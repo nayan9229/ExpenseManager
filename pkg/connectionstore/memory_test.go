@@ -3,6 +3,7 @@ package connectionstore_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -78,6 +79,21 @@ func TestMemoryCountsPlainAndFreshLoadsApart(t *testing.T) {
 
 	if memory.Loads != 2 || memory.FreshLoads != 1 {
 		t.Errorf("Loads = %d FreshLoads = %d, want 2 and 1", memory.Loads, memory.FreshLoads)
+	}
+}
+
+// The Blob adapter authenticates every call with the credential in the
+// context it is handed, so the fake says which credential each call carried.
+func TestMemoryRecordsTheCredentialEachCallCarried(t *testing.T) {
+	memory := connectionstore.NewMemory()
+	ctx := context.Background()
+
+	_, _, _ = memory.Load(connectionstore.WithCredential(ctx, "oidc-1"))
+	_, _, _ = memory.LoadFresh(connectionstore.WithCredential(ctx, "oidc-2"))
+	_ = memory.Save(ctx, reconnected())
+
+	if want := []string{"oidc-1", "oidc-2", ""}; !slices.Equal(memory.Credentials, want) {
+		t.Errorf("Credentials = %q, want %q", memory.Credentials, want)
 	}
 }
 

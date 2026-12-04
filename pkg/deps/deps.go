@@ -29,15 +29,17 @@ type Deps struct {
 	Connections connectionstore.Choice
 }
 
-// FromEnv builds the production seams. The error names every missing
-// GOOGLE_* variable.
+// FromEnv builds the production seams for the request whose context is ctx.
+// The resolver keeps ctx for its Connection Store reads, so it must be the
+// request's own (endpoint.WithStoreCredential puts the store's credential in
+// it). The error names every missing GOOGLE_* variable.
 func FromEnv(ctx context.Context) (Deps, error) {
 	cfg, err := googleclient.ConfigFromEnv()
 	if err != nil {
 		return Deps{}, err
 	}
 	connections := connectionstore.FromEnv()
-	resolver := googleclient.NewResolver(cfg, connections.Store)
+	resolver := googleclient.NewResolver(ctx, cfg, connections.Store)
 	svc, err := googleclient.NewServices(ctx, resolver)
 	if err != nil {
 		return Deps{}, err

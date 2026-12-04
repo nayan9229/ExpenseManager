@@ -18,28 +18,32 @@ type Memory struct {
 	SaveErr error
 	// Loads and FreshLoads count the calls to Load and to LoadFresh.
 	Loads, FreshLoads int
+	// Credentials records what CredentialFrom answered for the context of
+	// every call, in order ("" for a call that carried none).
+	Credentials []string
 }
 
 // NewMemory returns a store nothing has been saved to.
 func NewMemory() *Memory { return &Memory{} }
 
 // Load implements Store.
-func (m *Memory) Load(context.Context) (Connection, bool, error) {
+func (m *Memory) Load(ctx context.Context) (Connection, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.Loads++
-	return m.load()
+	return m.load(ctx)
 }
 
 // LoadFresh implements Store. Memory has no cache, so it answers as Load does.
-func (m *Memory) LoadFresh(context.Context) (Connection, bool, error) {
+func (m *Memory) LoadFresh(ctx context.Context) (Connection, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.FreshLoads++
-	return m.load()
+	return m.load(ctx)
 }
 
-func (m *Memory) load() (Connection, bool, error) {
+func (m *Memory) load(ctx context.Context) (Connection, bool, error) {
+	m.Credentials = append(m.Credentials, CredentialFrom(ctx))
 	if m.LoadErr != nil {
 		return Connection{}, false, m.LoadErr
 	}
@@ -47,9 +51,10 @@ func (m *Memory) load() (Connection, bool, error) {
 }
 
 // Save implements Store.
-func (m *Memory) Save(_ context.Context, conn Connection) error {
+func (m *Memory) Save(ctx context.Context, conn Connection) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.Credentials = append(m.Credentials, CredentialFrom(ctx))
 	if m.SaveErr != nil {
 		return m.SaveErr
 	}
