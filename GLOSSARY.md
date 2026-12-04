@@ -100,6 +100,10 @@ _Avoid_: login, sign in with Google, token, credential
 The Admin granting the Google Connection again after it has died. Only the Google account that owns the Household's Drive folder can Reconnect.
 _Avoid_: re-login, re-auth, refresh
 
+**Connection Store**:
+Where the one Google Connection a Reconnect saves is kept and loaded from: a private Vercel Blob on Production and Preview, a git-ignored file in local development.
+_Avoid_: token store, credential store, secret store
+
 **Soft Delete**:
 Marking an Expense `deleted` in the Ledger rather than removing its row.
 
