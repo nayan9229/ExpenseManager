@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'reac
 import { Button } from '../components/Button'
 import { ExpenseForm } from '../components/ExpenseForm'
 import { ApiError, duplicateReceiptOf, type Expense, type Member, type ReadModel } from '../lib/api'
+import { RECEIPT_WAITS_FOR_RECONNECT, isGoogleDisconnected } from '../lib/googleConnection'
 import { dayLabel, istToday } from '../lib/istDate'
 import { ocrFailureNotice, prefillFromOcr, readReceipt, type Highlight } from '../lib/ocr'
 import { newDraft, newExpenseId, toCreateInput, visibleCategories, type ExpenseDraft } from '../lib/quickExpense'
@@ -121,6 +122,8 @@ type Stage =
   | { kind: 'failed'; message: string; retryable: boolean }
   /** No signal: the prepared Receipt is kept and saved with the Expense into the Offline Queue. */
   | { kind: 'offline' }
+  /** The Google Connection is dead: kept and saved the same way as with no signal. */
+  | { kind: 'disconnected' }
   | { kind: 'removed' }
 
 /** The duplicate the server found, and the draft to save if the user adds it anyway. */
@@ -175,7 +178,9 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
         return receipt
       } catch (err) {
         queueable.current = ready.current !== null && isTransient(err)
-        setStage({ kind: 'failed', message: uploadProblem(err), retryable: !(err instanceof ReceiptRejected) })
+        // Like no signal: the Receipt waits on the phone until the Admin Reconnects.
+        if (queueable.current && isGoogleDisconnected(err)) setStage({ kind: 'disconnected' })
+        else setStage({ kind: 'failed', message: uploadProblem(err), retryable: !(err instanceof ReceiptRejected) })
         return null
       }
     })()
@@ -377,6 +382,13 @@ function StageText({ stage, isPdf, big }: { stage: Stage; isPdf: boolean; big: s
         <p className={big}>
           <CloudOff aria-hidden="true" className="mt-1 size-8 shrink-0 text-olive-sage" />
           No signal. Tap Save: the Receipt stays on this phone and uploads when online.
+        </p>
+      )
+    case 'disconnected':
+      return (
+        <p className={big}>
+          <CloudOff aria-hidden="true" className="mt-1 size-8 shrink-0 text-olive-sage" />
+          {RECEIPT_WAITS_FOR_RECONNECT}
         </p>
       )
     case 'removed':

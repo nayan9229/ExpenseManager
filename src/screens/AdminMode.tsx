@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Trash2,
   TriangleAlert,
+  Unplug,
   Users,
   Wrench,
 } from 'lucide-react'
@@ -37,6 +38,7 @@ import {
   repairWarnings,
   type Bar,
 } from '../lib/adminMode'
+import { ADMIN_DISCONNECTED, isGoogleDisconnected } from '../lib/googleConnection'
 import { dayLabel, istToday } from '../lib/istDate'
 import { monthLabel, monthOf, shiftMonth, type Month } from '../lib/month'
 import type { ExpenseDraft } from '../lib/quickExpense'
@@ -84,6 +86,7 @@ export function AdminMode(props: Props) {
   const members = data?.members ?? model.members
   const categories = data?.categories ?? model.categories
   const loadingMonth = monthModel.isFetching && monthModel.isPlaceholderData
+  const googleDisconnected = isGoogleDisconnected(monthModel.error)
 
   const unpaired = [monthModel.error, pendingModel.error].some((err) => err instanceof ApiError && err.status === 401)
   const { onUnpaired } = props
@@ -150,21 +153,26 @@ export function AdminMode(props: Props) {
 
       <MemberFilter members={members} filter={filter} onFilter={onFilter} />
 
+      {googleDisconnected && <GoogleDisconnectedAlert checking={monthModel.isFetching} onCheck={() => void monthModel.refetch()} />}
+
       {monthModel.isPending ? (
         <p aria-live="polite" className="flex items-center gap-3 text-lg">
           <CircleDashed aria-hidden="true" className="size-7 shrink-0 animate-spin text-brass" />
           Loading {monthLabel(month)}…
         </p>
       ) : monthModel.isError && !data ? (
-        <section role="alert" className="flex flex-col gap-4 rounded-3xl bg-sand p-5">
-          <p className="flex items-start gap-3 text-lg">
-            <TriangleAlert aria-hidden="true" className="mt-0.5 size-7 shrink-0 text-terracotta" />
-            Could not load {monthLabel(month)}: {monthModel.error.message}
-          </p>
-          <Button icon={RefreshCw} onClick={() => void monthModel.refetch()} className="w-full">
-            Try again
-          </Button>
-        </section>
+        // A dead Google Connection has its own alert above; the server's message is never shown for it.
+        !googleDisconnected && (
+          <section role="alert" className="flex flex-col gap-4 rounded-3xl bg-sand p-5">
+            <p className="flex items-start gap-3 text-lg">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-7 shrink-0 text-terracotta" />
+              Could not load {monthLabel(month)}: {monthModel.error.message}
+            </p>
+            <Button icon={RefreshCw} onClick={() => void monthModel.refetch()} className="w-full">
+              Try again
+            </Button>
+          </section>
+        )
       ) : (
         <div aria-busy={loadingMonth} className={'flex flex-col gap-8 ' + (loadingMonth ? 'opacity-60' : '')}>
           <BurnRatePanel burn={burn} who={filterName} />
@@ -223,6 +231,27 @@ export function AdminMode(props: Props) {
         Switch Member
       </Button>
     </main>
+  )
+}
+
+/**
+ * The month's last load found the Google Connection dead (spec user stories
+ * 1 to 4): plain fixed words, never the server's message. `children` is the
+ * place for the Reconnect Google action, above "Check again".
+ */
+function GoogleDisconnectedAlert({ checking, onCheck, children }: { checking: boolean; onCheck: () => void; children?: ReactNode }) {
+  return (
+    <section role="alert" className="flex flex-col gap-4 rounded-3xl border-4 border-sand bg-warm-white p-5">
+      <h2 className="flex items-start gap-3 text-xl font-bold">
+        <Unplug aria-hidden="true" className="mt-0.5 size-7 shrink-0 text-terracotta" />
+        {ADMIN_DISCONNECTED.title}
+      </h2>
+      <p className="text-lg">{ADMIN_DISCONNECTED.detail}</p>
+      {children}
+      <Button icon={checking ? CircleDashed : RefreshCw} variant="secondary" disabled={checking} onClick={onCheck} className="w-full">
+        {checking ? 'Checking…' : 'Check again'}
+      </Button>
+    </section>
   )
 }
 
