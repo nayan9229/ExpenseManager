@@ -342,26 +342,29 @@ func TestTheProductionWiringSaysDisconnectedOnceTheGrantIsRevokedAtGoogle(t *tes
 	}
 }
 
+// A wrong method is never mistaken for a misconfigured server: once the
+// device is known to be paired, the method is judged before the GOOGLE_*
+// variables are read.
 func TestAWrongMethodIsRejectedBeforeTheEnvironmentIsRead(t *testing.T) {
-	t.Setenv("JWT_SECRET", "")
-	googleUnconfigured(t)
-	srv := production(t)
-
-	for _, query := range []string{"", "code=4/0Code&state=anything"} {
-		a := sendTo(t, srv, http.MethodPut, query)
-
-		if a.status != http.StatusMethodNotAllowed || a.body["code"] != "METHOD_NOT_ALLOWED" || a.header.Get("Allow") != "GET, POST" {
-			t.Errorf("PUT ?%s: status = %d Allow = %q body = %s, want 405 METHOD_NOT_ALLOWED even on a server with no configuration", query, a.status, a.header.Get("Allow"), a.raw)
-		}
-	}
-}
-
-func TestTheSessionIsCheckedBeforeTheConfiguration(t *testing.T) {
 	t.Setenv("JWT_SECRET", jwtSecret)
 	googleUnconfigured(t)
 	srv := production(t)
 
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
+	for _, query := range []string{"", "code=4/0Code&state=anything"} {
+		a := sendTo(t, srv, http.MethodPut, query, paired(t))
+
+		if a.status != http.StatusMethodNotAllowed || a.body["code"] != "METHOD_NOT_ALLOWED" || a.header.Get("Allow") != "GET, POST" {
+			t.Errorf("PUT ?%s: status = %d Allow = %q body = %s, want 405 METHOD_NOT_ALLOWED even on a server with no Google configuration", query, a.status, a.header.Get("Allow"), a.raw)
+		}
+	}
+}
+
+func TestTheSessionIsCheckedBeforeTheMethodAndTheConfiguration(t *testing.T) {
+	t.Setenv("JWT_SECRET", jwtSecret)
+	googleUnconfigured(t)
+	srv := production(t)
+
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut} {
 		a := sendTo(t, srv, method, "")
 
 		if a.status != http.StatusUnauthorized || a.body["code"] != "NOT_PAIRED" {

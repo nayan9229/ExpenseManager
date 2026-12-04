@@ -351,6 +351,32 @@ func TestOnlyGetAndPostAreServed(t *testing.T) {
 	}
 }
 
+// Like every guarded function, this one looks at the Session before the
+// method: a device that is not paired learns nothing about what is served
+// here, not even which methods. Only Google's return (a GET carrying its
+// query) gets in without a Session.
+func TestAnUnpairedDeviceIsRefusedBeforeItsMethodIsLookedAt(t *testing.T) {
+	f := newFixture(t)
+	f.consent.Grant = googleconsent.Grant{RefreshToken: "1//new", Email: "admin@example.com", OwnsFolder: true}
+	state := f.start(t).Query().Get("state")
+
+	for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodPost} {
+		for _, query := range []string{"", "code=4/0Code&state=" + state, "error=access_denied&state=" + state} {
+			a := f.send(t, method, query)
+
+			if a.status != http.StatusUnauthorized || a.body["code"] != "NOT_PAIRED" {
+				t.Errorf("%s ?%s: status = %d body = %s, want 401 NOT_PAIRED", method, query, a.status, a.raw)
+			}
+			if allow := a.header.Get("Allow"); allow != "" {
+				t.Errorf("%s ?%s: Allow = %q, want an unpaired device not told which methods are served", method, query, allow)
+			}
+		}
+	}
+	if len(f.consent.Exchanges) != 0 {
+		t.Errorf("exchanges = %+v, want none: only a GET is Google's return", f.consent.Exchanges)
+	}
+}
+
 func TestAnUnpairedDeviceIsToldNothing(t *testing.T) {
 	f := newFixture(t)
 	f.consent.Email = "admin@example.com"

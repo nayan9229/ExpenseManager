@@ -30,8 +30,12 @@ const (
 )
 
 // isReturn reports whether r is Google sending the browser back: a GET
-// carrying any of the parameters Google's redirect carries.
+// carrying any of the parameters Google's redirect carries. Nothing else is
+// let in without a Session, whatever its query says.
 func isReturn(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
 	query := r.URL.Query()
 	return query.Has("code") || query.Has("error") || query.Has("state")
 }

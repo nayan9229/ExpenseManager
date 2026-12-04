@@ -101,6 +101,21 @@ func TestAMissingVariableIs500ServerMisconfigured(t *testing.T) {
 	}
 }
 
+// A function that reads a variable after its seams are built (the signing
+// secret, when `google-connection` starts a Reconnect) says so with the same
+// answer.
+func TestAFunctionCanGiveTheMisconfiguredAnswerItself(t *testing.T) {
+	rec := httptest.NewRecorder()
+
+	endpoint.Misconfigured(rec, errors.New("JWT_SECRET is not set"))
+
+	var body map[string]string
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if rec.Code != http.StatusInternalServerError || body["code"] != "SERVER_MISCONFIGURED" || body["message"] != "JWT_SECRET is not set" {
+		t.Fatalf("got %d %v, want 500 SERVER_MISCONFIGURED with the error", rec.Code, body)
+	}
+}
+
 func TestAPairedDeviceWithTheRightMethodReachesTheBuiltHandler(t *testing.T) {
 	h := expenses.Production(func(*http.Request) (http.HandlerFunc, error) {
 		return func(w http.ResponseWriter, r *http.Request) {

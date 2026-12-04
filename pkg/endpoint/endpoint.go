@@ -52,8 +52,9 @@ func methodList(methods []string) string {
 // taken from every request before the function's seams are built. A request
 // without the header (local development) is returned as it came.
 //
-// Production applies it; a function that cannot use Production calls it
-// itself. The value is a secret: never log it or put it in an answer.
+// Production applies it; a function with a route that cannot go through
+// Production (`google-connection`, for Google's return) calls it itself for
+// that route. The value is a secret: never log it or put it in an answer.
 func WithStoreCredential(r *http.Request) *http.Request {
 	credential := r.Header.Get("x-vercel-oidc-token")
 	if credential == "" {
@@ -73,9 +74,18 @@ func (f Function) Production(build func(r *http.Request) (http.HandlerFunc, erro
 		r = WithStoreCredential(r)
 		serve, err := build(r)
 		if err != nil {
-			httpjson.WriteError(w, http.StatusInternalServerError, "SERVER_MISCONFIGURED", err.Error())
+			Misconfigured(w, err)
 			return
 		}
 		serve(w, r)
 	})
+}
+
+// Misconfigured answers 500 SERVER_MISCONFIGURED with err's message: what a
+// function says when the environment it needs is incomplete. err names the
+// missing variables and never their values. Production calls it when build
+// fails; a function that reads the environment later than that calls it too,
+// so the answer is written in one place.
+func Misconfigured(w http.ResponseWriter, err error) {
+	httpjson.WriteError(w, http.StatusInternalServerError, "SERVER_MISCONFIGURED", err.Error())
 }

@@ -10,9 +10,12 @@
 //   - Return (GET carrying Google's `code` or `error`, and `state`): Google
 //     sending the browser back.
 //
-// Status and Start need a Session like every guarded function. The role is
-// not checked (ADR-0002): the one server-side gate is that the Google
-// account granting access must own the Household's Drive folder.
+// Return is the one request that needs no Session: the browser Google sends
+// back may not hold the cookie, so the signed `state` stands in for it.
+// Every other request is treated as by any guarded function (pkg/endpoint):
+// the Session, then the method, then the seams. The role is not checked
+// (ADR-0002): the one server-side gate is that the Google account granting
+// access must own the Household's Drive folder.
 package googleconnection
 
 import (
@@ -119,37 +122,29 @@ func fromEnv(r *http.Request) (Service, error) {
 // serve is the function's routing, shared by the test entry and the
 // production one; build makes the seams for one request.
 //
-// endpoint.Function.Production cannot wrap it whole, because that demands a
-// Session of every request and Return has none. So the same steps are taken
-// here in the same spirit: the method first, so a wrong one is a 405 before
-// anything is read; the store's credential into the context for all three
-// routes; then a Session for Status and Start, and the signed `state` for
-// Return, each before build reads the environment.
+// Google's return is told apart first, because it is the one request with
+// no Session to show: it carries the store's credential into its context
+// itself and is authenticated by its signed `state` before build reads the
+// environment. Everything else is an ordinary guarded function, so
+// endpoint.Function.Production takes it through the Session, the method and
+// build, in that order, as it does for every other function.
 func serve(build func(*http.Request) (Service, error)) http.HandlerFunc {
-	guarded := func(work func(Service, http.ResponseWriter, *http.Request)) http.HandlerFunc {
-		return session.Require(func(w http.ResponseWriter, r *http.Request) {
-			s, err := build(r)
-			if err != nil {
-				httpjson.WriteError(w, http.StatusInternalServerError, "SERVER_MISCONFIGURED", err.Error())
-				return
-			}
-			work(s, w, r)
-		})
-	}
-	start, status := guarded(Service.start), guarded(Service.status)
+	guarded := function.Production(func(r *http.Request) (http.HandlerFunc, error) {
+		s, err := build(r)
+		if err != nil {
+			return nil, err
+		}
+		if r.Method == http.MethodPost {
+			return s.start, nil
+		}
+		return s.status, nil
+	})
 	return func(w http.ResponseWriter, r *http.Request) {
-		if function.RejectMethod(w, r) {
+		if isReturn(r) {
+			comeBack(build, w, endpoint.WithStoreCredential(r))
 			return
 		}
-		r = endpoint.WithStoreCredential(r)
-		switch {
-		case r.Method == http.MethodPost:
-			start(w, r)
-		case isReturn(r):
-			comeBack(build, w, r)
-		default:
-			status(w, r)
-		}
+		guarded(w, r)
 	}
 }
 
@@ -171,7 +166,7 @@ func (s Service) start(w http.ResponseWriter, r *http.Request) {
 	}
 	secret, err := session.SecretFromEnv()
 	if err != nil {
-		httpjson.WriteError(w, http.StatusInternalServerError, "SERVER_MISCONFIGURED", err.Error())
+		endpoint.Misconfigured(w, err)
 		return
 	}
 	state := session.SignState(secret, StatePurpose, time.Now().Add(stateLifetime))
