@@ -92,6 +92,14 @@ _Avoid_: database, spreadsheet, sheet (in code and docs)
 **Bootstrap**:
 Ensuring the Receipt Store and Ledger exist with the expected tabs, headers, and seed rows.
 
+**Google Connection**:
+The Household's standing permission to act as the Admin's Google account, through which the Ledger and Receipt Store are reached. One per Household; every paired device shares it.
+_Avoid_: login, sign in with Google, token, credential
+
+**Reconnect**:
+The Admin granting the Google Connection again after it has died. Only the Google account that owns the Household's Drive folder can Reconnect.
+_Avoid_: re-login, re-auth, refresh
+
 **Soft Delete**:
 Marking an Expense `deleted` in the Ledger rather than removing its row.
 
