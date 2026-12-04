@@ -1,7 +1,9 @@
-// Package googleclient turns the Admin's OAuth refresh token into Drive v3
-// and Sheets v4 services (spec: "Architecture", Google access). It knows
-// nothing about the Ledger or the Receipt Store; those seams live in
-// pkg/ledger and pkg/receiptstore and take the services this package builds.
+// Package googleclient turns the Household's Google Connection into Drive v3
+// and Sheets v4 services (spec: "Architecture", Google access). Which Google
+// Connection that is belongs to the connection resolver (Resolver); a dead
+// one reaches every caller as ErrDisconnected. The package knows nothing
+// about the Ledger or the Receipt Store; those seams live in pkg/ledger and
+// pkg/receiptstore and take the services this package builds.
 package googleclient
 
 import (
@@ -15,6 +17,8 @@ import (
 type Config struct {
 	ClientID     string
 	ClientSecret string
+	// RefreshToken is GOOGLE_REFRESH_TOKEN: the Google Connection first-time
+	// setup mints, and the resolver's fallback. Only the Resolver reads it.
 	RefreshToken string
 	// DriveFolderID is the folder that holds the Ledger and the Receipt Store.
 	DriveFolderID string
