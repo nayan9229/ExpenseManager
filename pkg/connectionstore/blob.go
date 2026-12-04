@@ -24,8 +24,8 @@ const blobPathname = "google-connection.json"
 // calls are the ones ticket 01 proved from the Go runtime on a Preview
 // deployment (its `## Answer`); the write is not a documented API.
 //
-// It holds no credential. Each call presents the one its context carries
-// (CredentialFrom) and no other: the function's short-lived Vercel OIDC
+// It holds no identity. Each call presents the one its context carries
+// (IdentityFrom) and no other: the function's short-lived Vercel OIDC
 // token, which Vercel hands over on the request it arrived with (ticket 01:
 // the `x-vercel-oidc-token` header is the only place the Go runtime is given
 // it). It is read on every call and never kept, so a renewed token is picked
@@ -73,7 +73,7 @@ func newBlob(storeID string) *blob {
 // Google Connection.
 //
 // 404 is the absent answer; any other status that is not 200 means the
-// store could not be read (ticket 01: a credential Vercel does not accept
+// store could not be read (ticket 01: an identity Vercel does not accept
 // is 403, distinct from 404).
 func (b *blob) Load(ctx context.Context) (Connection, bool, error) {
 	status, object, err := b.send(ctx, b.readTimeout, http.MethodGet, b.readURL(), nil, nil)
@@ -124,17 +124,17 @@ func (b *blob) Save(ctx context.Context, conn Connection) error {
 	return nil
 }
 
-// errNoCredential is a call whose context carried no credential.
-var errNoCredential = errors.New("the request carried no credential for the Blob store")
+// errNoIdentity is a call whose context carried no identity.
+var errNoIdentity = errors.New("the request carried no function identity for the Blob store")
 
 // send makes one authenticated request, allowed timeout to finish, and
 // returns the status and body. The body is for decoding only: Vercel's
 // error bodies never go into an error or a log, in case one echoes what it
 // was sent.
 func (b *blob) send(ctx context.Context, timeout time.Duration, method, address string, body []byte, headers map[string]string) (int, []byte, error) {
-	credential := strings.TrimSpace(CredentialFrom(ctx))
-	if credential == "" {
-		return 0, nil, errNoCredential
+	identity := strings.TrimSpace(IdentityFrom(ctx))
+	if identity == "" {
+		return 0, nil, errNoIdentity
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -142,7 +142,7 @@ func (b *blob) send(ctx context.Context, timeout time.Duration, method, address 
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+credential)
+	req.Header.Set("Authorization", "Bearer "+identity)
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}

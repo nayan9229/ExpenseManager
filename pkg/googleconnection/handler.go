@@ -94,8 +94,8 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 }
 
 // fromEnv builds the production seams for one request. r must already carry
-// the store's credential (endpoint.WithStoreCredential): deps.FromEnv hands
-// its context to the connection resolver.
+// the function's identity (endpoint.WithFunctionIdentity): deps.FromEnv
+// hands its context to the connection resolver.
 func fromEnv(r *http.Request) (Service, error) {
 	d, err := deps.FromEnv(r.Context())
 	if err != nil {
@@ -119,7 +119,7 @@ func fromEnv(r *http.Request) (Service, error) {
 // production one; build makes the seams for one request.
 //
 // Google's return is told apart first, because it is the one request with
-// no Session to show: it carries the store's credential into its context
+// no Session to show: it carries the function's identity into its context
 // itself and is authenticated by its signed `state` before build reads the
 // environment. Everything else is an ordinary guarded function, so
 // endpoint.Function.Production takes it through the Session, the method and
@@ -137,7 +137,7 @@ func serve(build func(*http.Request) (Service, error)) http.HandlerFunc {
 	})
 	return func(w http.ResponseWriter, r *http.Request) {
 		if isReturn(r) {
-			comeBack(build, w, endpoint.WithStoreCredential(r))
+			comeBack(build, w, endpoint.WithFunctionIdentity(r))
 			return
 		}
 		guarded(w, r)

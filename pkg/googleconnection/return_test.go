@@ -161,7 +161,7 @@ func TestWithoutAGoodStateNothingIsExchangedAndNothingChanges(t *testing.T) {
 // The Blob Connection Store authenticates with the function's own identity,
 // which Vercel hands over on a request header and nowhere else. Return has
 // no Session and still has to carry it to the save.
-func TestTheSaveCarriesTheFunctionsCredentialToTheConnectionStore(t *testing.T) {
+func TestTheSaveCarriesTheFunctionsIdentityToTheConnectionStore(t *testing.T) {
 	f := connected(t)
 	f.consent.Grant = adminGrant
 	query := f.returning(t)
@@ -171,8 +171,8 @@ func TestTheSaveCarriesTheFunctionsCredentialToTheConnectionStore(t *testing.T) 
 	if location != "/?google=reconnected" {
 		t.Fatalf("redirected to %q, want /?google=reconnected", location)
 	}
-	if got := f.store.Credentials[len(f.store.Credentials)-1]; got != "this-requests-oidc-token" {
-		t.Errorf("the save carried credential %q, want the one this request arrived with", got)
+	if got := f.store.Identities[len(f.store.Identities)-1]; got != "this-requests-oidc-token" {
+		t.Errorf("the save carried identity %q, want the one this request arrived with", got)
 	}
 }
 

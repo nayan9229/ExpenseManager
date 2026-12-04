@@ -22,9 +22,9 @@ type Memory struct {
 	// Loads counts the calls to Load, the failed ones included: each is one
 	// read of the store.
 	Loads int
-	// Credentials records what CredentialFrom answered for the context of
+	// Identities records what IdentityFrom answered for the context of
 	// every call, in order ("" for a call that carried none).
-	Credentials []string
+	Identities []string
 }
 
 // NewMemory returns a store nothing has been saved to.
@@ -35,7 +35,7 @@ func (m *Memory) Load(ctx context.Context) (Connection, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.Loads++
-	m.Credentials = append(m.Credentials, CredentialFrom(ctx))
+	m.Identities = append(m.Identities, IdentityFrom(ctx))
 	if m.LoadErr != nil {
 		return Connection{}, false, m.LoadErr
 	}
@@ -46,7 +46,7 @@ func (m *Memory) Load(ctx context.Context) (Connection, bool, error) {
 func (m *Memory) Save(ctx context.Context, conn Connection) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.Credentials = append(m.Credentials, CredentialFrom(ctx))
+	m.Identities = append(m.Identities, IdentityFrom(ctx))
 	if m.SaveErr != nil {
 		return m.SaveErr
 	}

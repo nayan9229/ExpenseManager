@@ -93,7 +93,7 @@ func TestA401WhileTheGoogleConnectionIsAliveIsReturnedAsItWasAndNotReplayed(t *t
 	}
 	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	if res.StatusCode != http.StatusUnauthorized || string(body) != invalidCredentials {
+	if res.StatusCode != http.StatusUnauthorized || string(body) != unauthenticated {
 		t.Errorf("answer = %d %s, want Google's 401 and its body", res.StatusCode, body)
 	}
 	if got := google.authorizations(); !slices.Equal(got, []string{"Bearer ya29.fresh", "Bearer ya29.fresh"}) {

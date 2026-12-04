@@ -35,8 +35,8 @@ type Deps struct {
 
 // FromEnv builds the production seams for the request whose context is ctx.
 // The resolver keeps ctx for its Connection Store reads, so it must be the
-// request's own (endpoint.WithStoreCredential puts the store's credential in
-// it). The error names every missing GOOGLE_* variable.
+// request's own (endpoint.WithFunctionIdentity puts the function's identity
+// in it). The error names every missing GOOGLE_* variable.
 func FromEnv(ctx context.Context) (Deps, error) {
 	cfg, err := googleclient.ConfigFromEnv()
 	if err != nil {

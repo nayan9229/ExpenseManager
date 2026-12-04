@@ -33,8 +33,8 @@ var ErrDisconnected = errors.New("googleclient: the Google Connection is disconn
 // while either is alive (docs/adr/0004). See Token for the rules.
 type Resolver struct {
 	// ctx is the request's context, for Connection Store reads only: it
-	// carries the credential the store authenticates with
-	// (connectionstore.CredentialFrom), which is valid for this request
+	// carries the function's identity, which the store authenticates
+	// (connectionstore.IdentityFrom) and which is valid for this request
 	// alone. oauth2.TokenSource has no context parameter, so it is held
 	// here. Access tokens are never minted with it; see refreshing.
 	ctx context.Context
@@ -190,8 +190,8 @@ func (w *walk) storedNow() string {
 
 // read reads the Connection Store into held, whose lock the caller holds:
 // the instance then holds the stored Google Connection's refresh token, or
-// none. It reads with the request's context, which carries the store's
-// credential. A store that cannot be read is logged and counts as an empty
+// none. It reads with the request's context, which carries the function's
+// identity. A store that cannot be read is logged and counts as an empty
 // one: a storage outage or an exceeded quota never fails a request by
 // itself.
 func (w *walk) read() {
@@ -201,7 +201,7 @@ func (w *walk) read() {
 	conn, found, err := r.store.Load(r.ctx)
 	if err != nil {
 		// The store's own error and nothing else: no refresh token and no
-		// credential may reach a log.
+		// identity may reach a log.
 		log.Printf("googleclient: the Connection Store could not be read, continuing without it: %v", err)
 		return
 	}

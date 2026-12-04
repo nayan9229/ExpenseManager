@@ -134,25 +134,25 @@ func TestAPairedDeviceWithTheRightMethodReachesTheBuiltHandler(t *testing.T) {
 // Vercel hands a function its own short-lived identity on a request header,
 // and nowhere else. A function that cannot use Production whole (it has a
 // route without a Session) carries it into the context with this alone.
-func TestTheFunctionsOwnCredentialTravelsFromTheRequestIntoItsContext(t *testing.T) {
+func TestTheFunctionsOwnIdentityTravelsFromTheRequestIntoItsContext(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/thing", nil)
 	req.Header.Set("x-vercel-oidc-token", "eyJ.function.oidc")
 
-	carried := endpoint.WithStoreCredential(req)
+	carried := endpoint.WithFunctionIdentity(req)
 
-	if got := connectionstore.CredentialFrom(carried.Context()); got != "eyJ.function.oidc" {
-		t.Errorf("credential in the context = %q, want the header's value", got)
+	if got := connectionstore.IdentityFrom(carried.Context()); got != "eyJ.function.oidc" {
+		t.Errorf("identity in the context = %q, want the header's value", got)
 	}
 }
 
 // Every existing function builds its seams with deps.FromEnv(r.Context())
-// inside Production, so that context is where the credential must already be.
-func TestProductionCarriesTheCredentialToTheSeamsAndTheHandler(t *testing.T) {
+// inside Production, so that context is where the identity must already be.
+func TestProductionCarriesTheIdentityToTheSeamsAndTheHandler(t *testing.T) {
 	var atBuild, atServe string
 	h := expenses.Production(func(r *http.Request) (http.HandlerFunc, error) {
-		atBuild = connectionstore.CredentialFrom(r.Context())
+		atBuild = connectionstore.IdentityFrom(r.Context())
 		return func(w http.ResponseWriter, r *http.Request) {
-			atServe = connectionstore.CredentialFrom(r.Context())
+			atServe = connectionstore.IdentityFrom(r.Context())
 			if _, ok := session.FromContext(r.Context()); !ok {
 				t.Error("no Session in the context")
 			}
@@ -165,16 +165,16 @@ func TestProductionCarriesTheCredentialToTheSeamsAndTheHandler(t *testing.T) {
 	a := send(t, h, req)
 
 	if a.status != http.StatusTeapot || atBuild != "eyJ.function.oidc" || atServe != "eyJ.function.oidc" {
-		t.Errorf("status = %d, credential at build = %q, at serve = %q; want 418 and the header's value at both", a.status, atBuild, atServe)
+		t.Errorf("status = %d, identity at build = %q, at serve = %q; want 418 and the header's value at both", a.status, atBuild, atServe)
 	}
 }
 
-func TestARequestWithoutTheHeaderCarriesNoCredential(t *testing.T) {
+func TestARequestWithoutTheHeaderCarriesNoIdentity(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/thing", nil)
 
-	carried := endpoint.WithStoreCredential(req)
+	carried := endpoint.WithFunctionIdentity(req)
 
-	if got := connectionstore.CredentialFrom(carried.Context()); got != "" {
-		t.Errorf("credential in the context = %q, want none", got)
+	if got := connectionstore.IdentityFrom(carried.Context()); got != "" {
+		t.Errorf("identity in the context = %q, want none", got)
 	}
 }

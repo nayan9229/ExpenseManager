@@ -114,7 +114,7 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 		w.Header().Set("Content-Type", "application/json")
 		if refused {
 			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(invalidCredentials))
+			_, _ = w.Write([]byte(unauthenticated))
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/quota-exceeded") {
@@ -183,9 +183,9 @@ func (g *fakeGoogle) rejects(refreshTokens ...string) {
 	g.dead = append(g.dead, refreshTokens...)
 }
 
-// invalidCredentials is what Google's APIs answer, with `401`, to an access
+// unauthenticated is what Google's APIs answer, with `401`, to an access
 // token they no longer accept.
-const invalidCredentials = `{"error":{"code":401,"message":"Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.","status":"UNAUTHENTICATED"}}`
+const unauthenticated = `{"error":{"code":401,"message":"Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.","status":"UNAUTHENTICATED"}}`
 
 // revokes is the Admin removing the app's access in their Google account:
 // from now on the token endpoint rejects each of refreshTokens with

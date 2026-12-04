@@ -100,18 +100,18 @@ func TestMemoryCountsEveryRead(t *testing.T) {
 	}
 }
 
-// The Blob adapter authenticates every call with the credential in the
-// context it is handed, so the fake says which credential each call carried.
-func TestMemoryRecordsTheCredentialEachCallCarried(t *testing.T) {
+// The Blob adapter authenticates every call with the identity in the
+// context it is handed, so the fake says which identity each call carried.
+func TestMemoryRecordsTheIdentityEachCallCarried(t *testing.T) {
 	memory := connectionstore.NewMemory()
 	ctx := context.Background()
 
-	_, _, _ = memory.Load(connectionstore.WithCredential(ctx, "oidc-1"))
-	_, _, _ = memory.Load(connectionstore.WithCredential(ctx, "oidc-2"))
+	_, _, _ = memory.Load(connectionstore.WithIdentity(ctx, "oidc-1"))
+	_, _, _ = memory.Load(connectionstore.WithIdentity(ctx, "oidc-2"))
 	_ = memory.Save(ctx, reconnected())
 
-	if want := []string{"oidc-1", "oidc-2", ""}; !slices.Equal(memory.Credentials, want) {
-		t.Errorf("Credentials = %q, want %q", memory.Credentials, want)
+	if want := []string{"oidc-1", "oidc-2", ""}; !slices.Equal(memory.Identities, want) {
+		t.Errorf("Identities = %q, want %q", memory.Identities, want)
 	}
 }
 

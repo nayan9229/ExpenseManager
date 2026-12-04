@@ -17,9 +17,9 @@ import (
 // The values the request-shape tests send. The store identifier has the
 // form Vercel gives BLOB_STORE_ID: a `store_` prefix and mixed case.
 const (
-	testStoreID    = "store_AbC123xYz"
-	testStoreHost  = "abc123xyz.private.blob.vercel-storage.com"
-	testCredential = "eyJ.function.oidc-not-real"
+	testStoreID   = "store_AbC123xYz"
+	testStoreHost = "abc123xyz.private.blob.vercel-storage.com"
+	testIdentity  = "eyJ.function.oidc-not-real"
 )
 
 // sent is one request as Vercel would have received it.
@@ -129,7 +129,7 @@ func (f *fakeVercel) only(t *testing.T) sent {
 
 // toFake sends every request to the fake server whatever host it names, so
 // the adapter builds the real addresses and the fake sees them. It refuses
-// anything that is not https: the credential must never travel in the clear.
+// anything that is not https: the identity must never travel in the clear.
 type toFake struct {
 	t      *testing.T
 	server *httptest.Server
@@ -157,10 +157,10 @@ func blobOnFake(t *testing.T) (*blob, *fakeVercel) {
 	return store, fake
 }
 
-// withCredential is a request's context carrying the function's credential.
-func withCredential(t *testing.T) context.Context {
+// withIdentity is a request's context carrying the function's identity.
+func withIdentity(t *testing.T) context.Context {
 	t.Helper()
-	return WithCredential(t.Context(), testCredential)
+	return WithIdentity(t.Context(), testIdentity)
 }
 
 // storedObject is the stored Google Connection as the bytes in the store,
@@ -183,7 +183,7 @@ func TestReadingTheBlobStoreBypassesTheCache(t *testing.T) {
 	store, fake := blobOnFake(t)
 	fake.objects["google-connection.json"] = storedObject
 
-	conn, found, err := store.Load(withCredential(t))
+	conn, found, err := store.Load(withIdentity(t))
 
 	if err != nil || !found || conn != storedConnection() {
 		t.Errorf("Load = %+v, %v, %v, want %+v", conn, found, err, storedConnection())
@@ -192,8 +192,8 @@ func TestReadingTheBlobStoreBypassesTheCache(t *testing.T) {
 	if got.method != http.MethodGet || got.host != testStoreHost || got.path != "/google-connection.json" || got.query != "cache=0" {
 		t.Errorf("read = %s %s%s?%s, want GET %s/google-connection.json?cache=0", got.method, got.host, got.path, got.query, testStoreHost)
 	}
-	if auth := got.header.Get("Authorization"); auth != "Bearer "+testCredential {
-		t.Errorf("Authorization = %q, want the request's credential as a bearer", auth)
+	if auth := got.header.Get("Authorization"); auth != "Bearer "+testIdentity {
+		t.Errorf("Authorization = %q, want the request's identity as a bearer", auth)
 	}
 }
 
@@ -203,7 +203,7 @@ func TestReadingTheBlobStoreBypassesTheCache(t *testing.T) {
 func TestReadingABlobStoreNothingWasSavedToAnswersAbsent(t *testing.T) {
 	store, fake := blobOnFake(t)
 
-	conn, found, err := store.Load(withCredential(t))
+	conn, found, err := store.Load(withIdentity(t))
 
 	if err != nil || found || conn != (Connection{}) {
 		t.Errorf("Load = %+v, %v, %v, want absent and no error", conn, found, err)
@@ -219,7 +219,7 @@ func TestReadingABlobStoreNothingWasSavedToAnswersAbsent(t *testing.T) {
 func TestSavingSendsTheWriteVercelAccepts(t *testing.T) {
 	store, fake := blobOnFake(t)
 
-	err := store.Save(withCredential(t), storedConnection())
+	err := store.Save(withIdentity(t), storedConnection())
 
 	if err != nil {
 		t.Fatalf("Save: %v", err)
@@ -229,7 +229,7 @@ func TestSavingSendsTheWriteVercelAccepts(t *testing.T) {
 		t.Errorf("write = %s %s%s?%s, want PUT vercel.com/api/blob/?pathname=google-connection.json", got.method, got.host, got.path, got.query)
 	}
 	for name, want := range map[string]string{
-		"Authorization":           "Bearer " + testCredential,
+		"Authorization":           "Bearer " + testIdentity,
 		"x-api-version":           "13",
 		"x-vercel-blob-store-id":  "AbC123xYz",
 		"x-vercel-blob-access":    "private",
@@ -253,21 +253,21 @@ func TestSavingAgainReplacesTheStoredGoogleConnection(t *testing.T) {
 	first, second := storedConnection(), storedConnection()
 	second.RefreshToken, second.ReconnectedAt = "1//0second-not-real", second.ReconnectedAt.Add(time.Hour)
 
-	if err := store.Save(withCredential(t), first); err != nil {
+	if err := store.Save(withIdentity(t), first); err != nil {
 		t.Fatalf("first Save: %v", err)
 	}
-	if err := store.Save(withCredential(t), second); err != nil {
+	if err := store.Save(withIdentity(t), second); err != nil {
 		t.Fatalf("second Save: %v", err)
 	}
 
-	conn, found, err := store.Load(withCredential(t))
+	conn, found, err := store.Load(withIdentity(t))
 	if err != nil || !found || conn != second {
 		t.Errorf("Load = %+v, %v, %v, want the second one saved, %+v", conn, found, err, second)
 	}
 }
 
 // Only 404 means absent. A store that refuses the read (403 for a
-// credential it does not accept) or is down has not said the Household
+// identity it does not accept) or is down has not said the Household
 // never Reconnected, so the resolver must hear "cannot be read".
 func TestAReadTheBlobStoreRefusesIsAnErrorNotAbsent(t *testing.T) {
 	for _, status := range []int{http.StatusForbidden, http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusInternalServerError} {
@@ -276,7 +276,7 @@ func TestAReadTheBlobStoreRefusesIsAnErrorNotAbsent(t *testing.T) {
 			fake.objects["google-connection.json"] = storedObject
 			fake.refuseAll(status)
 
-			conn, found, err := store.Load(withCredential(t))
+			conn, found, err := store.Load(withIdentity(t))
 
 			if err == nil || found || conn != (Connection{}) {
 				t.Fatalf("Load = %+v, %v, %v, want an error and nothing else", conn, found, err)
@@ -297,7 +297,7 @@ func TestAWriteTheBlobStoreRefusesIsAnError(t *testing.T) {
 			store, fake := blobOnFake(t)
 			fake.refuseAll(status)
 
-			err := store.Save(withCredential(t), storedConnection())
+			err := store.Save(withIdentity(t), storedConnection())
 
 			if err == nil {
 				t.Fatal("Save reported success for a write the store refused")
@@ -310,11 +310,11 @@ func TestAWriteTheBlobStoreRefusesIsAnError(t *testing.T) {
 	}
 }
 
-// The credential is the request's own (ticket 01: it arrives on a request
+// The identity is the request's own (ticket 01: it arrives on a request
 // header and nowhere else in the Go runtime). A call that carries none has
 // nothing Vercel would accept, so it fails here, without spending one of
 // the plan's Blob operations on a certain 403.
-func TestWithoutACredentialNothingIsSentToTheBlobStore(t *testing.T) {
+func TestWithoutAnIdentityNothingIsSentToTheBlobStore(t *testing.T) {
 	store, fake := blobOnFake(t)
 	fake.objects["google-connection.json"] = storedObject
 
@@ -354,11 +354,11 @@ func TestAnIdentityInTheEnvironmentIsNeverPresentedToTheBlobStore(t *testing.T) 
 	t.Run("an identity on the request", func(t *testing.T) {
 		store, fake := blobOnFake(t)
 
-		if err := store.Save(withCredential(t), storedConnection()); err != nil {
+		if err := store.Save(withIdentity(t), storedConnection()); err != nil {
 			t.Fatalf("Save: %v", err)
 		}
 
-		if auth := fake.only(t).header.Get("Authorization"); auth != "Bearer "+testCredential {
+		if auth := fake.only(t).header.Get("Authorization"); auth != "Bearer "+testIdentity {
 			t.Errorf("Authorization = %q, want the request's own", auth)
 		}
 	})
@@ -382,7 +382,7 @@ func TestAnObjectThatIsNotAGoogleConnectionIsAnError(t *testing.T) {
 			store, fake := blobOnFake(t)
 			fake.objects["google-connection.json"] = object
 
-			conn, found, err := store.Load(withCredential(t))
+			conn, found, err := store.Load(withIdentity(t))
 
 			if err == nil || found || conn != (Connection{}) {
 				t.Fatalf("Load = %+v, %v, %v, want an error and nothing else", conn, found, err)
@@ -400,8 +400,8 @@ func TestAStoreThatDoesNotAnswerInTimeIsAnError(t *testing.T) {
 	store.readTimeout, store.writeTimeout = 20*time.Millisecond, 20*time.Millisecond
 	fake.answerAfter(time.Minute)
 
-	_, found, loadErr := store.Load(withCredential(t))
-	saveErr := store.Save(withCredential(t), storedConnection())
+	_, found, loadErr := store.Load(withIdentity(t))
+	saveErr := store.Save(withIdentity(t), storedConnection())
 
 	if !errors.Is(loadErr, context.DeadlineExceeded) || found {
 		t.Errorf("Load = %v, %v, want it to give up at its deadline", found, loadErr)
@@ -422,8 +422,8 @@ func TestAWriteIsAllowedLongerThanARead(t *testing.T) {
 	store.readTimeout, store.writeTimeout = 20*time.Millisecond, 5*time.Second
 	fake.answerAfter(150 * time.Millisecond)
 
-	saveErr := store.Save(withCredential(t), storedConnection())
-	_, _, loadErr := store.Load(withCredential(t))
+	saveErr := store.Save(withIdentity(t), storedConnection())
+	_, _, loadErr := store.Load(withIdentity(t))
 
 	if saveErr != nil {
 		t.Errorf("Save = %v, want the slow write to be waited for", saveErr)
@@ -461,7 +461,7 @@ func TestTheChosenBlobStoreIsTheOneTheEnvironmentNames(t *testing.T) {
 		t.Fatalf("choice = %+v, want the Blob store", choice)
 	}
 	chosen.http = &http.Client{Transport: toFake{t, server}}
-	conn, found, err := choice.Store.Load(withCredential(t))
+	conn, found, err := choice.Store.Load(withIdentity(t))
 
 	if err != nil || !found || conn != storedConnection() {
 		t.Errorf("Load = %+v, %v, %v, want %+v", conn, found, err, storedConnection())
@@ -471,11 +471,11 @@ func TestTheChosenBlobStoreIsTheOneTheEnvironmentNames(t *testing.T) {
 	}
 }
 
-// assertNoSecrets fails when err shows the function's credential or the
+// assertNoSecrets fails when err shows the function's identity or the
 // refresh token: errors end up in logs and in 5xx messages.
 func assertNoSecrets(t *testing.T, err error) {
 	t.Helper()
-	for _, secret := range []string{testCredential, storedConnection().RefreshToken} {
+	for _, secret := range []string{testIdentity, storedConnection().RefreshToken} {
 		if strings.Contains(err.Error(), secret) || strings.Contains(fmt.Sprintf("%+v %#v", err, err), secret) {
 			t.Errorf("error %q shows the secret %q", err, secret)
 		}

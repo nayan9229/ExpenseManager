@@ -27,7 +27,7 @@ func holding(t *testing.T, refreshToken string) *connectionstore.Memory {
 	t.Helper()
 	store := connectionstore.NewMemory()
 	reconnect(t, store, refreshToken)
-	store.Credentials = nil
+	store.Identities = nil
 	return store
 }
 
@@ -59,20 +59,20 @@ func TestTheStoredGoogleConnectionIsUsedBeforeTheEnvironmentVariable(t *testing.
 	}
 }
 
-// The Connection Store's credential is valid for one request only and
-// travels in that request's context, so that is the context the store must
-// be read with.
-func TestTheConnectionStoreIsReadWithTheRequestsCredential(t *testing.T) {
+// The identity the Connection Store asks the function for is valid for one
+// request only and travels in that request's context, so that is the
+// context the store must be read with.
+func TestTheConnectionStoreIsReadWithTheRequestsIdentity(t *testing.T) {
 	google := newFakeGoogle(t)
 	store := holding(t, fromAReconnect)
-	ctx := connectionstore.WithCredential(context.Background(), "eyJ.function.oidc")
+	ctx := connectionstore.WithIdentity(context.Background(), "eyJ.function.oidc")
 
 	if _, err := google.request(ctx, fromTheEnvironment, store).Token(); err != nil {
 		t.Fatal(err)
 	}
 
-	if !slices.Equal(store.Credentials, []string{"eyJ.function.oidc"}) {
-		t.Errorf("credentials the store was read with = %q, want the request's, once", store.Credentials)
+	if !slices.Equal(store.Identities, []string{"eyJ.function.oidc"}) {
+		t.Errorf("identities the store was read with = %q, want the request's, once", store.Identities)
 	}
 }
 
@@ -121,13 +121,13 @@ func TestWhenGoogleRejectsTheStoredOneTheStoreIsReadAgainBeforeTheEnvironmentVar
 	google := newFakeGoogle(t)
 	google.expiresIn = 1
 	store := holding(t, fromAReconnect)
-	first := connectionstore.WithCredential(context.Background(), "eyJ.first-request.oidc")
+	first := connectionstore.WithIdentity(context.Background(), "eyJ.first-request.oidc")
 	if _, err := google.request(first, fromTheEnvironment, store).Token(); err != nil {
 		t.Fatal(err)
 	}
 	google.passes(time.Minute)
 	google.rejects(fromAReconnect)
-	second := connectionstore.WithCredential(context.Background(), "eyJ.second-request.oidc")
+	second := connectionstore.WithIdentity(context.Background(), "eyJ.second-request.oidc")
 
 	token, err := google.request(second, fromTheEnvironment, store).Token()
 
@@ -140,8 +140,8 @@ func TestWhenGoogleRejectsTheStoredOneTheStoreIsReadAgainBeforeTheEnvironmentVar
 	if store.Loads != 2 {
 		t.Errorf("the store was read %d times, want the first read and one more after the rejection", store.Loads)
 	}
-	if !slices.Equal(store.Credentials, []string{"eyJ.first-request.oidc", "eyJ.second-request.oidc"}) {
-		t.Errorf("credentials the store was read with = %q, want each request's own", store.Credentials)
+	if !slices.Equal(store.Identities, []string{"eyJ.first-request.oidc", "eyJ.second-request.oidc"}) {
+		t.Errorf("identities the store was read with = %q, want each request's own", store.Identities)
 	}
 }
 
