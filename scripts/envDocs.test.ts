@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { envExampleNames, goEnvNames, readmeEnvNames } from './envDocs.ts'
+import { envExampleNames, goEnvNames, isPlatformVariable, readmeEnvNames } from './envDocs.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const read = (path: string) => readFileSync(join(root, path), 'utf8')
@@ -23,6 +23,7 @@ describe('environment variables', () => {
       'BLOB_STORE_ID',
       'GOOGLE_DRIVE_FOLDER_ID',
       'GOOGLE_SHEET_ID',
+      'BLOB_STORE_ID',
       'GEMINI_API_KEY',
       'GEMINI_MODEL',
     ])
@@ -32,7 +33,18 @@ describe('environment variables', () => {
     expect(readmeEnvNames(read('README.md'))).toEqual(envExampleNames(read('.env.example')))
   })
 
-  test('the backend reads exactly the variables in .env.example', () => {
-    expect(goEnvNames([...goSources('pkg'), ...goSources('api')]).sort()).toEqual(envExampleNames(read('.env.example')).sort())
+  test('the backend reads exactly the variables in .env.example, plus the ones Vercel sets itself', () => {
+    const adminSet = goEnvNames([...goSources('pkg'), ...goSources('api')]).filter((name) => !isPlatformVariable(name))
+    expect(adminSet.sort()).toEqual(envExampleNames(read('.env.example')).sort())
+  })
+
+  test('only the variables Vercel sets on a deployment are platform variables', () => {
+    expect(['VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_OIDC_TOKEN'].filter(isPlatformVariable)).toEqual([
+      'VERCEL',
+      'VERCEL_ENV',
+      'VERCEL_URL',
+      'VERCEL_OIDC_TOKEN',
+    ])
+    expect(['BLOB_STORE_ID', 'GOOGLE_REFRESH_TOKEN', 'JWT_SECRET', 'VERCELISH', 'MY_VERCEL_ENV'].filter(isPlatformVariable)).toEqual([])
   })
 })

@@ -2,6 +2,7 @@ import { IDBKeyRange, indexedDB } from 'fake-indexeddb'
 import { describe, expect, test } from 'vitest'
 import { ApiError, duplicateReceiptOf, type CreateExpenseInput, type Expense, type ReadModel } from './api'
 import { ExpenseDb } from './db'
+import { lastHeardDisconnected } from './googleConnection'
 import { OfflineQueue, retryChoice } from './offlineQueue'
 import type { PutFile } from './upload'
 
@@ -251,6 +252,85 @@ describe('transient failures', () => {
     await queue.sync()
     expect(await queue.items()).toEqual([])
     expect(server.rows.has('new-1')).toBe(true)
+  })
+})
+
+describe('a dead Google Connection (502 GOOGLE_DISCONNECTED)', () => {
+  const DISCONNECTED: Scripted = { status: 502, code: 'GOOGLE_DISCONNECTED', message: 'Google is disconnected.' }
+
+  test('a Quick Expense saved meanwhile is listed at once and waits on the phone, like one saved offline', async () => {
+    const { server, queue, listed } = await setup()
+    server.script(DISCONNECTED)
+
+    const saved = await queue.save({ kind: 'create', payload: input('new-1') })
+
+    expect(saved).toMatchObject({ queued: true, expense: { id: 'new-1', amount: 450 } })
+    expect(await listed()).toEqual(['new-1', 'old-1'])
+    expect(await queue.waiting()).toEqual(new Map([['new-1', 'pending']]))
+    expect(lastHeardDisconnected(null, await queue.items())).toBe(true)
+  })
+
+  test('the item keeps waiting and retrying for as long as it takes, never "needs attention", and Syncs by itself after a Reconnect', async () => {
+    const { server, queue, retries } = await setup()
+    const tries = 12
+    server.script(...Array.from({ length: tries }, () => DISCONNECTED))
+
+    await queue.save({ kind: 'create', payload: input('new-1') })
+    for (let i = 1; i < tries; i++) {
+      await queue.sync()
+      expect(await queue.waiting()).toEqual(new Map([['new-1', 'pending']]))
+    }
+
+    expect((await queue.items())[0]).toMatchObject({ state: 'pending', attempts: tries, lastError: { status: 502, code: 'GOOGLE_DISCONNECTED' } })
+    // Every failed try asked for another one.
+    expect(retries).toHaveLength(tries)
+
+    // The Admin Reconnects: the next try goes through, nobody taps Retry.
+    await queue.sync()
+
+    expect(await queue.items()).toEqual([])
+    expect(server.appended).toEqual(['new-1'])
+    expect(lastHeardDisconnected(null, await queue.items())).toBe(false)
+  })
+
+  test('a Receipt scanned meanwhile waits on the phone with its Expense and reaches the Receipt Store after a Reconnect', async () => {
+    const { server, queue, puts, listed } = await setup()
+    const receipt = { blob: new Blob(['jpeg bytes'], { type: 'image/jpeg' }), mimeType: 'image/jpeg', ext: 'jpg', fileHash: 'ab12' }
+    server.script(DISCONNECTED)
+
+    const saved = await queue.save({ kind: 'create', payload: input('new-1'), receipt })
+
+    expect(saved.queued).toBe(true)
+    expect(await listed()).toEqual(['new-1', 'old-1'])
+    expect((await queue.items())[0]).toMatchObject({ state: 'pending', lastError: { code: 'GOOGLE_DISCONNECTED' }, receipt: { fileHash: 'ab12' } })
+    expect(server.calls).toEqual(['POST /api/upload-url'])
+    expect(puts).toEqual([])
+
+    await queue.sync()
+
+    expect(server.calls).toEqual(['POST /api/upload-url', 'POST /api/upload-url', 'POST /api/expenses'])
+    expect(puts).toHaveLength(1)
+    expect(server.rows.get('new-1')).toMatchObject({ driveFileId: 'drive-1', fileHash: 'ab12' })
+    expect(await queue.items()).toEqual([])
+  })
+
+  test('an edit and a delete made meanwhile wait the same way', async () => {
+    const { server, queue, listed } = await setup()
+    server.script(DISCONNECTED, DISCONNECTED)
+
+    await queue.save({ kind: 'update', payload: { id: 'old-1', amount: 120 } })
+    await queue.save({ kind: 'delete', id: 'old-1' })
+
+    expect(await listed()).toEqual([])
+    expect((await queue.items()).map((i) => [i.kind, i.state])).toEqual([
+      ['update', 'pending'],
+      ['delete', 'pending'],
+    ])
+
+    await queue.sync()
+
+    expect(await queue.items()).toEqual([])
+    expect(server.rows.get('old-1')).toMatchObject({ amount: 120, status: 'deleted' })
   })
 })
 

@@ -123,6 +123,7 @@ blank).
 | `BLOB_STORE_ID` | no | ID of the private Vercel Blob store that holds the stored Google Connection. **Not a secret**, and never typed by hand: Vercel sets it on Production and Preview when the store is connected to the project (the wizard does that), together with a `BLOB_WEBHOOK_PUBLIC_KEY` the app does not use. Absent: the app runs on `GOOGLE_REFRESH_TOKEN` alone and offers no Reconnect. |
 | `GOOGLE_DRIVE_FOLDER_ID` | yes | The Drive folder that holds the Ledger and the Receipt Store. |
 | `GOOGLE_SHEET_ID` | no | ID of an existing Ledger (the ID in its Google Sheets URL). Blank: Bootstrap finds or creates `Expenses_Database` inside the folder. |
+| `BLOB_STORE_ID` | no | ID of the private Vercel Blob store; not a secret. Vercel adds it when the store is connected to the project. |
 | `GEMINI_API_KEY` | for OCR | Gemini API key for Receipt OCR, on a project with billing enabled. |
 | `GEMINI_MODEL` | no | Gemini model ID; blank means `gemini-3.5-flash-lite`. `gemini-3.8-flash` is the higher-accuracy option; `gemini-2.5-*` is only served to projects that used it before. |
 

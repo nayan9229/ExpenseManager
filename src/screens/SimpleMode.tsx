@@ -1,4 +1,4 @@
-import { Camera, Check, CircleCheck, Download, Keyboard, Pencil, Trash2, Users } from 'lucide-react'
+import { Camera, Check, CircleCheck, Download, Keyboard, Pencil, Trash2, Unplug, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '../components/Button'
 import { UpdateBanner } from '../components/UpdateBanner'
@@ -17,6 +17,7 @@ import { dayLabel, istToday } from '../lib/istDate'
 import type { QueueState } from '../lib/db'
 import { waitingStates } from '../lib/offlineQueue'
 import { lastFive } from '../lib/quickExpense'
+import { askTheAdminLine, lastHeardDisconnected } from '../lib/googleConnection'
 import { useOfflineQueue } from '../lib/readModel'
 import { formatRupees } from '../lib/rupees'
 
@@ -25,6 +26,8 @@ type Props = {
   members: Member[]
   categories: Category[]
   expenses: Expense[]
+  /** Why the read model's last load failed, or null when it loaded: the screen then shows the copy kept on the phone. */
+  loadError: unknown
   /** The Expense just saved, for the confirmation line. */
   justSaved: Expense | null
   /** The Expense just deleted, for the confirmation line. */
@@ -48,6 +51,7 @@ export function SimpleMode({
   members,
   categories,
   expenses,
+  loadError,
   justSaved,
   justDeleted = null,
   onScanReceipt,
@@ -60,6 +64,7 @@ export function SimpleMode({
   const mine = lastFive(expenses, member.memberId)
   const queue = useOfflineQueue()
   const waiting = waitingStates(queue)
+  const googleDisconnected = lastHeardDisconnected(loadError, queue)
   const [viewing, setViewing] = useState<Expense | null>(null)
 
   return (
@@ -69,6 +74,14 @@ export function SimpleMode({
         <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">Family Expenses</p>
         <h1 className="text-3xl font-bold leading-tight">Hello, {member.name}.</h1>
       </header>
+
+      {/* One calm line and no button: only the Admin can Reconnect, from Admin Mode. */}
+      {googleDisconnected && (
+        <p role="status" className="flex items-start gap-3 rounded-2xl bg-sand p-4 text-lg">
+          <Unplug aria-hidden="true" className="mt-0.5 size-7 shrink-0 text-terracotta" />
+          {askTheAdminLine(members)}
+        </p>
+      )}
 
       <div className="grid grid-cols-2 gap-4">
         <button
