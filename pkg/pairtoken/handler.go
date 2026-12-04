@@ -42,27 +42,12 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 
 func serve(w http.ResponseWriter, r *http.Request, secret []byte) {
 	minted := paircode.Derive(secret, time.Now())
-	link := url.URL{Scheme: scheme(r), Host: host(r), Path: "/", RawQuery: url.Values{"pairToken": {minted.Code}}.Encode()}
+	scheme, host := endpoint.Origin(r)
+	link := url.URL{Scheme: scheme, Host: host, Path: "/", RawQuery: url.Values{"pairToken": {minted.Code}}.Encode()}
 	w.Header().Set("Cache-Control", "no-store")
 	httpjson.Write(w, http.StatusOK, Token{
 		PairCode:  minted.Code,
 		URL:       link.String(),
 		ExpiresAt: minted.ExpiresAt.Format(time.RFC3339),
 	})
-}
-
-// scheme is https unless a proxy says the app was reached over plain http
-// (`vercel dev` on localhost).
-func scheme(r *http.Request) string {
-	if r.Header.Get("X-Forwarded-Proto") == "http" {
-		return "http"
-	}
-	return "https"
-}
-
-func host(r *http.Request) string {
-	if h := r.Header.Get("X-Forwarded-Host"); h != "" {
-		return h
-	}
-	return r.Host
 }
