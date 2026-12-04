@@ -8,6 +8,7 @@ import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { getGoogleConnection, startReconnect } from './api'
 import { connectionCheck, reconnectOutcomeFromUrl, type ConnectionCheck, type ReconnectOutcome } from './googleConnection'
+import { browserIsOffline } from './offlineQueue'
 import { appQueue, queryClient, readModelKey } from './readModel'
 
 /** The status of the Google Connection. Apart from the read model's key: nothing a save invalidates asks Google who it is. */
@@ -35,7 +36,7 @@ export function useGoogleConnection({ enabled = true }: { enabled?: boolean } = 
     retry: false,
     networkMode: 'always',
   })
-  const offline = useSyncExternalStore(onNetworkChange, isOffline, () => false)
+  const offline = useSyncExternalStore(onNetworkChange, browserIsOffline, () => false)
   return {
     check: connectionCheck({ data: query.data, failed: query.isError, offline }),
     error: query.error,
@@ -43,9 +44,6 @@ export function useGoogleConnection({ enabled = true }: { enabled?: boolean } = 
     recheck: () => void query.refetch(),
   }
 }
-
-/** True when the browser knows it has no network, as the Offline Queue asks it. */
-const isOffline = () => globalThis.navigator?.onLine === false
 
 function onNetworkChange(notify: () => void): () => void {
   window.addEventListener('online', notify)

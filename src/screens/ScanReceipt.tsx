@@ -11,7 +11,7 @@ import { saveExpense } from '../lib/readModel'
 import { MAX_BYTES, NOT_A_RECEIPT, ReceiptRejected, receiptKind } from '../lib/receiptFile'
 import { readyReceipt, sendReceipt, type AttachedReceipt, type ReadyReceipt } from '../lib/receiptPipeline'
 import type { QueuedReceipt } from '../lib/db'
-import { isTransient } from '../lib/offlineQueue'
+import { browserIsOffline, isTransient } from '../lib/offlineQueue'
 import { formatRupees } from '../lib/rupees'
 import { UploadFailed } from '../lib/upload'
 
@@ -163,7 +163,7 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
           if (ready.current.prepared.mimeType === 'image/jpeg') setPreview(URL.createObjectURL(ready.current.prepared.blob))
         }
         queueable.current = false
-        if (globalThis.navigator?.onLine === false) {
+        if (browserIsOffline()) {
           queueable.current = true
           setStage({ kind: 'offline' })
           return null

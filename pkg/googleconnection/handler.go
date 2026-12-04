@@ -97,16 +97,12 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 // the store's credential (endpoint.WithStoreCredential): deps.FromEnv hands
 // its context to the connection resolver.
 func fromEnv(r *http.Request) (Service, error) {
-	cfg, err := googleclient.ConfigFromEnv()
-	if err != nil {
-		return Service{}, err
-	}
 	d, err := deps.FromEnv(r.Context())
 	if err != nil {
 		return Service{}, err
 	}
 	return Service{
-		Consent:     googleconsent.New(cfg, d.Resolver.Client()),
+		Consent:     googleconsent.New(d.Google, d.Resolver.Client()),
 		Connections: d.Connections,
 		FolderID:    d.FolderID,
 		// Vercel sets VERCEL_ENV on every deployment; anything but a Preview
