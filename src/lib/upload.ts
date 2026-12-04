@@ -13,6 +13,7 @@
  * error message.
  */
 import { ApiError } from './api'
+import { isGoogleDisconnected } from './googleConnection'
 
 /** Retries after the first try; four PUTs at most. */
 export const MAX_RETRIES = 3
@@ -141,7 +142,8 @@ const backoff = (n: number) => 1000 * 2 ** n
  * whole file. Any failed try (no answer, or a non-2xx from Drive or a
  * 5xx/429 from `upload-url`) is retried from scratch on a fresh session,
  * at most MAX_RETRIES times. A definite refusal from `upload-url` (401,
- * 413, 422...) is thrown as its ApiError straight away.
+ * 413, 422...) is thrown as its ApiError straight away, and so is a dead
+ * Google Connection (502 GOOGLE_DISCONNECTED).
  */
 export async function uploadReceipt(
   receipt: ReceiptUpload,
@@ -160,6 +162,8 @@ export async function uploadReceipt(
       )
     } catch (err) {
       if (err instanceof ApiError && err.status < 500 && err.status !== 429) throw err
+      // A dead Google Connection fails every try the same way; the caller keeps the Receipt for later.
+      if (isGoogleDisconnected(err)) throw err
       lastProblem = err instanceof ApiError ? err.message : 'the server could not be reached'
       continue
     }
