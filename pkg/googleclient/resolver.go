@@ -81,22 +81,22 @@ func NewResolver(ctx context.Context, cfg Config, store connectionstore.Store) *
 // other failure is returned as it is, with no fallback and no further read.
 // When Google has rejected every candidate the error is ErrDisconnected.
 func (r *Resolver) Token() (*oauth2.Token, error) {
-	w := walk{resolver: r}
-	if stored := w.stored(); stored != "" {
-		if w.settles(stored) {
-			return w.token, w.err
+	res := resolution{resolver: r}
+	if stored := res.stored(); stored != "" {
+		if res.settledBy(stored) {
+			return res.token, res.err
 		}
-		if newer := w.storedNow(); newer != "" && w.settles(newer) {
-			return w.token, w.err
+		if newer := res.storedNow(); newer != "" && res.settledBy(newer) {
+			return res.token, res.err
 		}
 	}
-	if w.settles(r.cfg.RefreshToken) {
-		return w.token, w.err
+	if res.settledBy(r.cfg.RefreshToken) {
+		return res.token, res.err
 	}
-	if newer := w.storedNow(); newer != "" && w.settles(newer) {
-		return w.token, w.err
+	if newer := res.storedNow(); newer != "" && res.settledBy(newer) {
+		return res.token, res.err
 	}
-	return nil, fmt.Errorf("%w: %w", ErrDisconnected, w.err)
+	return nil, fmt.Errorf("%w: %w", ErrDisconnected, res.err)
 }
 
 // storeReadInterval is the least time between two reads of the Connection
@@ -105,9 +105,9 @@ func (r *Resolver) Token() (*oauth2.Token, error) {
 // long a warm instance can take to notice a Reconnect made elsewhere.
 const storeReadInterval = 10 * time.Second
 
-// walk is one Token call on its way through the candidate Google
+// resolution is one Token call working through the candidate Google
 // Connections.
-type walk struct {
+type resolution struct {
 	resolver *Resolver
 	// refused are the refresh tokens Google has rejected during this call.
 	refused []string
@@ -118,27 +118,28 @@ type walk struct {
 	err   error
 }
 
-// settles offers Google refreshToken and reports whether that ends the walk:
-// with an access token, or with a failure that is not a rejection. One that
+// settledBy offers Google refreshToken and reports whether its answer settles
+// the call: an access token, or a failure that is not a rejection. One that
 // Google has already rejected during this call is not offered again, and the
 // instance stops holding one Google rejects.
-func (w *walk) settles(refreshToken string) bool {
-	if slices.Contains(w.refused, refreshToken) {
+func (res *resolution) settledBy(refreshToken string) bool {
+	if slices.Contains(res.refused, refreshToken) {
 		return false
 	}
-	w.token, w.err = w.resolver.refreshing(refreshToken).Token()
-	if rejected(w.err) {
-		w.refused = append(w.refused, refreshToken)
+	res.token, res.err = res.resolver.refreshing(refreshToken).Token()
+	if rejected(res.err) {
+		res.refused = append(res.refused, refreshToken)
 		drop(refreshToken)
 		return false
 	}
 	return true
 }
 
-// held is the stored Google Connection as this function instance knows it.
-// A resolver is built for every request, so what must outlive one is kept
-// here, as the access tokens are (tokenSources).
-var held struct {
+// storedConnection is the stored Google Connection as this function instance
+// knows it: its own copy of what the Connection Store held when it last
+// read it. A resolver is built for every request, so what must outlive one is
+// kept here, as the access tokens are (tokenSources).
+var storedConnection struct {
 	sync.Mutex
 	// loaded says the Connection Store has been read, and readAt when it
 	// last was.
@@ -146,23 +147,23 @@ var held struct {
 	readAt time.Time
 	// refreshToken is the stored Google Connection's, "" when the instance
 	// holds none: nothing was stored, the store could not be read, or Google
-	// rejected the one it held.
+	// rejected the one it storedConnection.
 	refreshToken string
 }
 
 // stored returns the refresh token of the stored Google Connection the
 // instance holds, "" for none. The first request to reach the instance
 // reads the Connection Store; later ones are answered from memory.
-func (w *walk) stored() string {
-	if w.resolver.store == nil {
+func (res *resolution) stored() string {
+	if res.resolver.store == nil {
 		return ""
 	}
-	held.Lock()
-	defer held.Unlock()
-	if !held.loaded {
-		w.read()
+	storedConnection.Lock()
+	defer storedConnection.Unlock()
+	if !storedConnection.loaded {
+		res.read()
 	}
-	return held.refreshToken
+	return storedConnection.refreshToken
 }
 
 // storedNow returns the refresh token of the stored Google Connection after
@@ -171,33 +172,33 @@ func (w *walk) stored() string {
 // read it already or the instance has within storeReadInterval; then the
 // answer is whatever the instance holds, which another request may have
 // just read.
-func (w *walk) storedNow() string {
-	r := w.resolver
+func (res *resolution) storedNow() string {
+	r := res.resolver
 	if r.store == nil {
 		return ""
 	}
-	held.Lock()
-	defer held.Unlock()
-	if !w.readStore && r.now().Sub(held.readAt) >= storeReadInterval {
-		w.read()
+	storedConnection.Lock()
+	defer storedConnection.Unlock()
+	if !res.readStore && r.now().Sub(storedConnection.readAt) >= storeReadInterval {
+		res.read()
 	}
-	if slices.Contains(w.refused, held.refreshToken) {
+	if slices.Contains(res.refused, storedConnection.refreshToken) {
 		// The store still holds the one Google has just rejected.
-		held.refreshToken = ""
+		storedConnection.refreshToken = ""
 	}
-	return held.refreshToken
+	return storedConnection.refreshToken
 }
 
-// read reads the Connection Store into held, whose lock the caller holds:
-// the instance then holds the stored Google Connection's refresh token, or
-// none. It reads with the request's context, which carries the function's
-// identity. A store that cannot be read is logged and counts as an empty
-// one: a storage outage or an exceeded quota never fails a request by
-// itself.
-func (w *walk) read() {
-	r := w.resolver
-	w.readStore = true
-	held.loaded, held.readAt, held.refreshToken = true, r.now(), ""
+// read reads the Connection Store into storedConnection, whose lock the
+// caller holds: the instance then holds the stored Google Connection's
+// refresh token, or none. It reads with the request's context, which carries
+// the function's identity. A store that cannot be read is logged and counts
+// as an empty one: a storage outage or an exceeded quota never fails a
+// request by itself.
+func (res *resolution) read() {
+	r := res.resolver
+	res.readStore = true
+	storedConnection.loaded, storedConnection.readAt, storedConnection.refreshToken = true, r.now(), ""
 	conn, found, err := r.store.Load(r.ctx)
 	if err != nil {
 		// The store's own error and nothing else: no refresh token and no
@@ -206,7 +207,7 @@ func (w *walk) read() {
 		return
 	}
 	if found {
-		held.refreshToken = conn.RefreshToken
+		storedConnection.refreshToken = conn.RefreshToken
 	}
 }
 
@@ -220,9 +221,9 @@ func (w *walk) read() {
 // Other function instances are out of reach from here by design: they pick
 // the Reconnect up by the rules of Token.
 func (r *Resolver) Reconnected(conn connectionstore.Connection) {
-	held.Lock()
-	defer held.Unlock()
-	held.loaded, held.readAt, held.refreshToken = true, r.now(), conn.RefreshToken
+	storedConnection.Lock()
+	defer storedConnection.Unlock()
+	storedConnection.loaded, storedConnection.readAt, storedConnection.refreshToken = true, r.now(), conn.RefreshToken
 }
 
 // ColdStart makes the next request the first this function instance has
@@ -231,9 +232,9 @@ func (r *Resolver) Reconnected(conn connectionstore.Connection) {
 // the production wiring from another package, where one test would
 // otherwise inherit the instance the last one left behind.
 func ColdStart() {
-	held.Lock()
-	held.loaded, held.readAt, held.refreshToken = false, time.Time{}, ""
-	held.Unlock()
+	storedConnection.Lock()
+	storedConnection.loaded, storedConnection.readAt, storedConnection.refreshToken = false, time.Time{}, ""
+	storedConnection.Unlock()
 	tokenSources.Lock()
 	tokenSources.byToken = nil
 	tokenSources.Unlock()
@@ -242,10 +243,10 @@ func ColdStart() {
 // drop makes the instance stop holding refreshToken as its stored Google
 // Connection, if that is the one it holds.
 func drop(refreshToken string) {
-	held.Lock()
-	defer held.Unlock()
-	if held.refreshToken == refreshToken {
-		held.refreshToken = ""
+	storedConnection.Lock()
+	defer storedConnection.Unlock()
+	if storedConnection.refreshToken == refreshToken {
+		storedConnection.refreshToken = ""
 	}
 }
 

@@ -40,21 +40,21 @@ func isReturn(r *http.Request) bool {
 	return query.Has("code") || query.Has("error") || query.Has("state")
 }
 
-// comeBack answers Return: always a redirect to the app's own root carrying
+// serveReturn answers Return: always a redirect to the app's own root carrying
 // one outcome marker and nothing else. The address is a constant path plus
 // one of five constant words, so nothing Google or the caller sent can steer
 // it or leak through it. Why it ended that way is deliberately not said, here
 // or in a log: the details would be Google's words about a code and a token.
-func comeBack(build func(*http.Request) (Service, error), w http.ResponseWriter, r *http.Request) {
+func serveReturn(build func(*http.Request) (Service, error), w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, "/?google="+string(finish(build, r)), http.StatusFound)
+	http.Redirect(w, r, "/?google="+string(finishReconnect(build, r)), http.StatusFound)
 }
 
-// finish does the work of Return and names how it ended. Every way out
-// before the Save leaves the stored Google Connection as it was; the
-// previous grant is never revoked at Google, so the environment variable
-// fallback keeps working.
-func finish(build func(*http.Request) (Service, error), r *http.Request) outcome {
+// finishReconnect does the work of Return (Start began the Reconnect; this
+// ends it) and names how it ended. Every way out before the Save leaves the
+// stored Google Connection as it was; the previous grant is never revoked at
+// Google, so the environment variable fallback keeps working.
+func finishReconnect(build func(*http.Request) (Service, error), r *http.Request) outcome {
 	query := r.URL.Query()
 	secret, err := session.SecretFromEnv()
 	if err != nil {

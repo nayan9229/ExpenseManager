@@ -137,7 +137,7 @@ func serve(build func(*http.Request) (Service, error)) http.HandlerFunc {
 	})
 	return func(w http.ResponseWriter, r *http.Request) {
 		if isReturn(r) {
-			comeBack(build, w, endpoint.WithFunctionIdentity(r))
+			serveReturn(build, w, endpoint.WithFunctionIdentity(r))
 			return
 		}
 		guarded(w, r)
