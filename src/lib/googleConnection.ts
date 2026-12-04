@@ -165,6 +165,38 @@ export function reconnectStartProblem(err: unknown): string {
   return 'Reconnect Google could not start. Nothing was changed. Try again in a moment.'
 }
 
+/**
+ * Something that happens to the page while Reconnect Google is busy:
+ * `shown` is the browser showing it (`restored` when the Back button brought
+ * this very page back instead of loading it again), `hidden` and `visible`
+ * are the page going out of view and coming back into it.
+ */
+export type PageChange = { kind: 'shown'; restored: boolean } | { kind: 'hidden' } | { kind: 'visible' }
+
+/**
+ * Reconnect Google stays busy ("Opening Google…") once tapped, because the
+ * window is leaving for Google's screen. This says when to free it again
+ * because the Admin is back on this same page without a reload:
+ *
+ * - the browser's Back button restored the page as it was;
+ * - the page came back into view after having been out of it. A phone can
+ *   finish Google's screen in a separate browser view (the installed Home
+ *   Screen app does), and then this page never leaves and never reloads.
+ *
+ * `wasHidden` is whether the page has been out of view since the tap; the
+ * answer carries it forward for the next change.
+ */
+export function whileOpeningGoogle(wasHidden: boolean, change: PageChange): { wasHidden: boolean; free: boolean } {
+  switch (change.kind) {
+    case 'shown':
+      return { wasHidden, free: change.restored }
+    case 'hidden':
+      return { wasHidden: true, free: false }
+    case 'visible':
+      return { wasHidden, free: wasHidden }
+  }
+}
+
 /** Per outcome: what happened, and what the Admin does in Admin Mode to try again (null when there is nothing to redo). */
 const OUTCOME_WORDS: Record<ReconnectOutcome, { tone: OutcomeMessage['tone']; what: string; again: string | null }> = {
   reconnected: { tone: 'good', what: 'Google is reconnected.', again: null },

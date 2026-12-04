@@ -13,12 +13,32 @@ func TestProductionAndPreviewWithABlobStoreConnectedChooseIt(t *testing.T) {
 	for _, environment := range []string{"production", "preview"} {
 		t.Run(environment, func(t *testing.T) {
 			t.Setenv("VERCEL_ENV", environment)
+			t.Setenv("VERCEL_DEV_PORT_FILE", "")
 			t.Setenv("BLOB_STORE_ID", "store_AbC123xYz")
 
 			choice := connectionstore.FromEnv()
 
 			if choice.Kind != connectionstore.Blob || choice.Store == nil {
 				t.Errorf("choice = %+v, want the Blob store", choice)
+			}
+		})
+	}
+}
+
+// A function `vercel dev` started is on a developer's machine, even when the
+// deployed app's variables (VERCEL_ENV=production, the store's identifier)
+// have been pulled into its .env.
+func TestTheBlobStoreIsNeverChosenUnderVercelDev(t *testing.T) {
+	for _, environment := range []string{"production", "preview"} {
+		t.Run(environment, func(t *testing.T) {
+			t.Setenv("VERCEL_ENV", environment)
+			t.Setenv("VERCEL_DEV_PORT_FILE", "/tmp/vercel-dev-port-5e6f")
+			t.Setenv("BLOB_STORE_ID", "store_AbC123xYz")
+
+			choice := connectionstore.FromEnv()
+
+			if choice.Kind == connectionstore.Blob {
+				t.Errorf("choice = %+v, want anything but the Blob store", choice)
 			}
 		})
 	}

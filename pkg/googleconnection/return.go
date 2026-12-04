@@ -1,6 +1,7 @@
 package googleconnection
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -29,27 +30,31 @@ const (
 )
 
 // isReturn reports whether r is Google sending the browser back: a GET
-// carrying any of the parameters Google's redirect carries.
+// carrying any of the parameters Google's redirect carries. Nothing else is
+// let in without a Session, whatever its query says.
 func isReturn(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
 	query := r.URL.Query()
 	return query.Has("code") || query.Has("error") || query.Has("state")
 }
 
-// comeBack answers Return: always a redirect to the app's own root carrying
+// serveReturn answers Return: always a redirect to the app's own root carrying
 // one outcome marker and nothing else. The address is a constant path plus
 // one of five constant words, so nothing Google or the caller sent can steer
 // it or leak through it. Why it ended that way is deliberately not said, here
 // or in a log: the details would be Google's words about a code and a token.
-func comeBack(build func(*http.Request) (Service, error), w http.ResponseWriter, r *http.Request) {
+func serveReturn(build func(*http.Request) (Service, error), w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, "/?google="+string(finish(build, r)), http.StatusFound)
+	http.Redirect(w, r, "/?google="+string(finishReconnect(build, r)), http.StatusFound)
 }
 
-// finish does the work of Return and names how it ended. Every way out
-// before the Save leaves the stored Google Connection as it was; the
-// previous grant is never revoked at Google, so the environment variable
-// fallback keeps working.
-func finish(build func(*http.Request) (Service, error), r *http.Request) outcome {
+// finishReconnect does the work of Return (Start began the Reconnect; this
+// ends it) and names how it ended. Every way out before the Save leaves the
+// stored Google Connection as it was; the previous grant is never revoked at
+// Google, so the environment variable fallback keeps working.
+func finishReconnect(build func(*http.Request) (Service, error), r *http.Request) outcome {
 	query := r.URL.Query()
 	secret, err := session.SecretFromEnv()
 	if err != nil {
@@ -90,13 +95,30 @@ func finish(build func(*http.Request) (Service, error), r *http.Request) outcome
 	if grant.RefreshToken == "" {
 		return failed
 	}
-	err = s.Connections.Store.Save(r.Context(), connectionstore.Connection{
+	granted := connectionstore.Connection{
 		RefreshToken:  grant.RefreshToken,
 		Email:         grant.Email,
 		ReconnectedAt: time.Now().UTC().Truncate(time.Second),
-	})
-	if err != nil {
+	}
+	store := s.Connections.Store
+	if err := store.Save(r.Context(), granted); err != nil && !holds(r.Context(), store, granted) {
 		return failed
 	}
+	if s.Reconnected != nil {
+		s.Reconnected(granted)
+	}
 	return reconnected
+}
+
+// holds reports whether store holds exactly conn. It is asked once, after a
+// Save that reported a failure: a write that timed out may still have been
+// stored, and then every device is about to use the new Google Connection,
+// so "failed, nothing was changed" would be untrue. A store that cannot be
+// read, or that holds anything else, has not stored it.
+func holds(ctx context.Context, store connectionstore.Store, conn connectionstore.Connection) bool {
+	stored, found, err := store.Load(ctx)
+	return err == nil && found &&
+		stored.RefreshToken == conn.RefreshToken &&
+		stored.Email == conn.Email &&
+		stored.ReconnectedAt.Equal(conn.ReconnectedAt)
 }

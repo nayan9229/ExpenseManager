@@ -18,14 +18,13 @@ type Store interface {
 	// Load returns the stored Google Connection. found is false, with a nil
 	// error, when nothing has been stored: that is the normal answer on a
 	// Household that has never Reconnected, not a failure. An error means
-	// the store could not be read. An adapter may answer from a cache that
-	// lags a Save made elsewhere.
+	// the store could not be read.
+	//
+	// It is always uncached: every call asks the store itself, so it sees a
+	// Save another function instance has just made. That also makes every
+	// call cost one of the store's operations (the Blob store's monthly
+	// quota), so it is the caller that must read seldom; the resolver does.
 	Load(ctx context.Context) (conn Connection, found bool, err error)
-
-	// LoadFresh is Load bypassing any cache, so it sees a Save another
-	// function instance has just made. The resolver asks for it when Google
-	// rejects the Google Connection it was holding.
-	LoadFresh(ctx context.Context) (conn Connection, found bool, err error)
 
 	// Save replaces the stored Google Connection with conn. When it returns
 	// an error the previous one is still in place.

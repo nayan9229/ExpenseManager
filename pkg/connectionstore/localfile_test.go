@@ -32,9 +32,6 @@ func TestAMissingLocalFileIsNothingStored(t *testing.T) {
 	if _, found, err := store.Load(context.Background()); err != nil || found {
 		t.Errorf("Load: found = %v err = %v, want absent and no error", found, err)
 	}
-	if _, found, err := store.LoadFresh(context.Background()); err != nil || found {
-		t.Errorf("LoadFresh: found = %v err = %v, want absent and no error", found, err)
-	}
 }
 
 // A developer can drop a file in by hand to watch the server use it. The
@@ -121,16 +118,13 @@ func TestALocalFileThatIsNotAStoredGoogleConnectionCannotBeRead(t *testing.T) {
 	}
 	var store connectionstore.Store = connectionstore.NewFile(path)
 
-	for name, load := range map[string]func(context.Context) (connectionstore.Connection, bool, error){
-		"Load": store.Load, "LoadFresh": store.LoadFresh,
-	} {
-		_, found, err := load(context.Background())
-		if err == nil || found {
-			t.Errorf("%s: found = %v err = %v, want a read failure and nothing found", name, found, err)
-		}
-		if err != nil && strings.Contains(err.Error(), "pasted") {
-			t.Errorf("%s: err = %v, which must not repeat the file's contents", name, err)
-		}
+	_, found, err := store.Load(context.Background())
+
+	if err == nil || found {
+		t.Errorf("Load: found = %v err = %v, want a read failure and nothing found", found, err)
+	}
+	if err != nil && strings.Contains(err.Error(), "pasted") {
+		t.Errorf("Load: err = %v, which must not repeat the file's contents", err)
 	}
 }
 
@@ -148,10 +142,6 @@ func TestALocalFileKeepsTheGoogleConnectionSavedToIt(t *testing.T) {
 	got, found, err := store.Load(ctx)
 	if err != nil || !found || !same(got, reconnected()) {
 		t.Errorf("Load = %+v found = %v err = %v, want the saved Google Connection", got, found, err)
-	}
-	fresh, found, err := store.LoadFresh(ctx)
-	if err != nil || !found || !same(fresh, reconnected()) {
-		t.Errorf("LoadFresh = %+v found = %v err = %v, want the saved Google Connection", fresh, found, err)
 	}
 	left, err := os.ReadDir(filepath.Dir(path))
 	if err != nil || len(left) != 1 || left[0].Name() != ".google-connection.local.json" {
@@ -222,8 +212,7 @@ func TestVercelEnvDevelopmentChoosesTheLocalFile(t *testing.T) {
 }
 
 // Production and Preview share the Household's real Google Connection. No
-// file on a function's disk may stand in for it there, whatever else the
-// environment says.
+// file on a function's disk may stand in for it there.
 func TestTheLocalFileIsNeverChosenInProductionOrPreview(t *testing.T) {
 	for _, vercelEnv := range []string{"production", "preview"} {
 		t.Run(vercelEnv, func(t *testing.T) {
@@ -232,12 +221,51 @@ func TestTheLocalFileIsNeverChosenInProductionOrPreview(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Chdir(root)
-			running(t, vercelEnv, filepath.Join(os.TempDir(), "vercel-dev-port-5e6f"))
+			running(t, vercelEnv, "")
 
 			choice := connectionstore.FromEnv()
 
 			if _, isFile := choice.Store.(*connectionstore.File); isFile || choice.Kind == connectionstore.LocalFile {
 				t.Errorf("choice = %+v, want anything but the local file", choice)
+			}
+		})
+	}
+}
+
+// `vercel env pull` writes the deployed app's variables into a file, and a
+// developer who copies them into .env hands every local function
+// VERCEL_ENV=production (or preview) and the Household's BLOB_STORE_ID. The
+// Go dev server's own variable outranks all of it: a function `vercel dev`
+// started is local development whatever VERCEL_ENV says, and local
+// development never reads or writes the Household's Blob store.
+func TestUnderVercelDevTheLocalFileIsChosenWhateverVercelEnvSays(t *testing.T) {
+	for _, vercelEnv := range []string{"production", "preview", "development", "staging", ""} {
+		t.Run("VERCEL_ENV="+vercelEnv, func(t *testing.T) {
+			t.Chdir(checkout(t))
+			running(t, vercelEnv, filepath.Join(os.TempDir(), "vercel-dev-port-5e6f"))
+
+			choice := connectionstore.FromEnv()
+
+			if _, isFile := choice.Store.(*connectionstore.File); !isFile || choice.Kind != connectionstore.LocalFile {
+				t.Errorf("choice = %+v, want the local file", choice)
+			}
+		})
+	}
+}
+
+// The same with nowhere to keep the local file (no checkout above the
+// working directory): there is then no store at all. It is never the cue to
+// fall through to the Household's.
+func TestUnderVercelDevOutsideACheckoutThereIsNoStoreAndNeverTheBlobStore(t *testing.T) {
+	for _, vercelEnv := range []string{"production", "preview", ""} {
+		t.Run("VERCEL_ENV="+vercelEnv, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			running(t, vercelEnv, filepath.Join(os.TempDir(), "vercel-dev-port-5e6f"))
+
+			choice := connectionstore.FromEnv()
+
+			if choice.Kind != connectionstore.None || choice.Store != nil {
+				t.Errorf("choice = %+v, want no store", choice)
 			}
 		})
 	}

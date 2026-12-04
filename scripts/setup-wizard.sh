@@ -265,58 +265,82 @@ stop_wizard() {
   exit 1
 }
 
-# The Vercel CLI used for `vercel storage` (stage 14). Those commands were
-# proven on CLI 68.6.0, so pick_storage_cli swaps an older installed CLI for
-# `npx vercel@latest`, which acts as the same Vercel account.
+# The Vercel CLI used for `vercel storage` (stage 14). STORAGE_CLI_VERSION is
+# the one version those commands were confirmed on. An installed CLI at least
+# that new is used as it is; an older one is swapped for exactly that version,
+# fetched with npx. It is pinned on purpose: whatever npx fetches runs as the
+# Admin's Vercel account, so it must never be "whatever is latest today".
+# Change the version here, and only after confirming the commands on it.
 STORAGE_CLI=(vercel)
-STORAGE_CLI_MIN="68.6.0"
+STORAGE_CLI_VERSION="68.6.0"
 
 # pick_storage_cli sets STORAGE_CLI. Fails when the installed CLI is older than
-# STORAGE_CLI_MIN and there is no npx to fetch a newer one with.
+# STORAGE_CLI_VERSION and there is no npx to fetch that version with.
 pick_storage_cli() {
-  local have major minor rest
+  local have major minor rest need_major need_minor
   have=$(vercel --version 2>/dev/null | tail -n1) || have=""
   major="${have%%.*}"; rest="${have#*.}"; minor="${rest%%.*}"
+  need_major="${STORAGE_CLI_VERSION%%.*}"; rest="${STORAGE_CLI_VERSION#*.}"; need_minor="${rest%%.*}"
   if [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] \
-     && (( major > 68 || (major == 68 && minor >= 6) )); then
+     && (( major > need_major || (major == need_major && minor >= need_minor) )); then
     STORAGE_CLI=(vercel)
     return 0
   fi
   command -v npx >/dev/null 2>&1 || return 1
-  STORAGE_CLI=(npx --yes vercel@latest)
-  note "Installed Vercel CLI '${have:-unknown}' is older than $STORAGE_CLI_MIN: this stage uses 'npx vercel@latest' (same Vercel account)."
+  STORAGE_CLI=(npx --yes "vercel@$STORAGE_CLI_VERSION")
+  note "Installed Vercel CLI '${have:-unknown}' is older than $STORAGE_CLI_VERSION, so this stage fetches Vercel CLI $STORAGE_CLI_VERSION"
+  note "with npx ('npx vercel@$STORAGE_CLI_VERSION') and runs that one, as the same Vercel account."
 }
 
 # run_storage ARGS... runs `vercel storage ARGS...` in the linked project.
 run_storage() { "${STORAGE_CLI[@]}" --cwd "$PROJECT_DIR" storage "$@"; }
 
+# The variable name BLOB_STORE_ID as a whole word: not BLOB_STORE_ID_OLD and
+# not MY_BLOB_STORE_ID.
+BLOB_STORE_ID_WORD='(^|[^A-Z0-9_])BLOB_STORE_ID([^A-Z0-9_]|$)'
+
+# The columns of a `vercel storage status` row, as row_cell counts them
+# (Vercel's headings: Store, Product, Project, Environments, Credentials,
+# Env vars). The last holds variable names only, never values.
+ROW_STORE=1
+ROW_ENVIRONMENTS=4
+ROW_CREDENTIALS=5
+ROW_VARIABLES=6
+
 # blob_store_row prints the linked project's row of `vercel storage status`
-# for its Blob store: store, product, project, environments, credential mode
-# and variable names (names only, never values). The row that lists
-# BLOB_STORE_ID wins; otherwise the row of the store named BLOB_STORE_NAME.
+# for its Blob store. The row that lists BLOB_STORE_ID wins; otherwise the row
+# of the store named BLOB_STORE_NAME.
 # 0 found, 1 no such connection, 2 when Vercel could not be asked. Read-only.
 blob_store_row() {
   local out row
   out=$(run_storage status 2>&1) || return 2
-  row=$(grep -E '(^|[^A-Z0-9_])BLOB_STORE_ID([^A-Z0-9_]|$)' <<< "$out" | head -n1) \
+  row=$(grep -E "$BLOB_STORE_ID_WORD" <<< "$out" | head -n1) \
     || row=$(grep -E "^[[:space:]]*${BLOB_STORE_NAME}[[:space:]]" <<< "$out" | head -n1) \
     || return 1
   printf '%s' "$row"
 }
 
 # row_cell ROW N prints the Nth cell of such a row (cells are two or more
-# spaces apart): 1 store, 4 environments, 5 credential mode, 6 variable names.
+# spaces apart). N is one of the ROW_ columns above.
 row_cell() { awk -F'  +' -v n="$2" '{ sub(/^ +/, ""); print $n }' <<< "$1"; }
+
+# row_summary ROW prints how that row's store is connected, in the same shape
+# as STORE_NEEDED: environments · credentials · variable names.
+row_summary() {
+  printf '%s · %s · %s' "$(row_cell "$1" "$ROW_ENVIRONMENTS")" "$(row_cell "$1" "$ROW_CREDENTIALS")" "$(row_cell "$1" "$ROW_VARIABLES")"
+}
 
 # blob_row_ready ROW: is that connection what the app needs? Production and
 # Preview, the functions' own short-lived Vercel identity (OIDC) with no
 # static credential, and the store named in BLOB_STORE_ID.
 blob_row_ready() {
   local environments credentials names
-  environments=$(row_cell "$1" 4); credentials=$(row_cell "$1" 5); names=$(row_cell "$1" 6)
+  environments=$(row_cell "$1" "$ROW_ENVIRONMENTS")
+  credentials=$(row_cell "$1" "$ROW_CREDENTIALS")
+  names=$(row_cell "$1" "$ROW_VARIABLES")
   [[ "$environments" == *production* && "$environments" == *preview* ]] || return 1
   [[ "$credentials" == "oidc (no static credentials)" ]] || return 1
-  grep -qE '(^|[^A-Z0-9_])BLOB_STORE_ID([^A-Z0-9_]|$)' <<< "$names"
+  grep -qE "$BLOB_STORE_ID_WORD" <<< "$names"
 }
 
 # blob_store_exists: is there a Blob store named BLOB_STORE_NAME in this Vercel
@@ -592,8 +616,8 @@ if (( ! VERCEL_READY )); then
   say "Vercel is not ready (see the previous stage), so the store was not looked at."
   SKIPPED+=("$STORE_BY_HAND")
 elif ! pick_storage_cli; then
-  warn "The installed Vercel CLI is older than $STORAGE_CLI_MIN and there is no npx, so the store was not looked at."
-  note "Upgrade it (npm i -g vercel@latest) and re-run this wizard."
+  warn "The installed Vercel CLI is older than $STORAGE_CLI_VERSION and there is no npx, so the store was not looked at."
+  note "Upgrade it (npm i -g vercel@$STORAGE_CLI_VERSION, or newer) and re-run this wizard."
   SKIPPED+=("$STORE_BY_HAND")
 else
   STORE="$BLOB_STORE_NAME"; STORE_PLAN=""; STORE_ROW=""; STORE_RC=0
@@ -603,12 +627,12 @@ else
     SKIPPED+=("$STORE_BY_HAND")
   elif (( STORE_RC == 0 )) && blob_row_ready "$STORE_ROW"; then
     say "Already connected, so there is nothing to create:"
-    note "store '$(row_cell "$STORE_ROW" 1)' · $(row_cell "$STORE_ROW" 4) · $(row_cell "$STORE_ROW" 5) · $(row_cell "$STORE_ROW" 6)"
+    note "store '$(row_cell "$STORE_ROW" "$ROW_STORE")' · $(row_summary "$STORE_ROW")"
     note "(BLOB_WEBHOOK_PUBLIC_KEY comes with the connection; the app does not use it.)"
   elif (( STORE_RC == 0 )); then
-    STORE=$(row_cell "$STORE_ROW" 1); STORE_PLAN="update"
+    STORE=$(row_cell "$STORE_ROW" "$ROW_STORE"); STORE_PLAN="update"
     warn "The store '$STORE' is connected to this project, but not the way the app needs:"
-    note "now:    $(row_cell "$STORE_ROW" 4) · $(row_cell "$STORE_ROW" 5) · $(row_cell "$STORE_ROW" 6)"
+    note "now:    $(row_summary "$STORE_ROW")"
     note "needed: $STORE_NEEDED"
     say "This changes the connection, and removes a static read-write token variable if one was added:"
     note "vercel storage update $STORE --auth oidc ${STORE_ENVS[*]} --yes"
@@ -640,14 +664,14 @@ else
       STORE_ROW=""; STORE_RC=0
       STORE_ROW=$(blob_store_row) || STORE_RC=$?
       if (( STORE_RC == 0 )) && blob_row_ready "$STORE_ROW"; then
-        say "Connected: $(row_cell "$STORE_ROW" 4) · $(row_cell "$STORE_ROW" 5) · $(row_cell "$STORE_ROW" 6)"
+        say "Connected: $(row_summary "$STORE_ROW")"
         note "The functions see BLOB_STORE_ID from the next deployment (the last stage reminds you to redeploy)."
       else
         if (( ! STORE_RAN )); then warn "The Vercel command failed (see its message above)."; fi
         warn "The store is not connected the way the app needs yet."
         if (( STORE_RC == 0 )); then
-          STORE=$(row_cell "$STORE_ROW" 1)
-          note "now:    $(row_cell "$STORE_ROW" 4) · $(row_cell "$STORE_ROW" 5) · $(row_cell "$STORE_ROW" 6)"
+          STORE=$(row_cell "$STORE_ROW" "$ROW_STORE")
+          note "now:    $(row_summary "$STORE_ROW")"
           note "needed: $STORE_NEEDED"
           note "Fix it in $PROJECT_DIR with:  vercel storage update $STORE --auth oidc ${STORE_ENVS[*]} --yes"
           SKIPPED+=("Store for the Google Connection: 'vercel storage update $STORE --auth oidc ${STORE_ENVS[*]} --yes', then 'vercel storage status' must show: $STORE_NEEDED")

@@ -28,7 +28,7 @@ func TestAStoreNobodyHasSavedToAnswersAbsentWithoutAnError(t *testing.T) {
 	}
 }
 
-func TestAStoreThatCannotBeReadSaysSoOnBothLoads(t *testing.T) {
+func TestAStoreThatCannotBeReadSaysSo(t *testing.T) {
 	memory := connectionstore.NewMemory()
 	ctx := context.Background()
 	if err := memory.Save(ctx, reconnected()); err != nil {
@@ -40,9 +40,6 @@ func TestAStoreThatCannotBeReadSaysSoOnBothLoads(t *testing.T) {
 
 	if _, found, err := store.Load(ctx); !errors.Is(err, outage) || found {
 		t.Errorf("Load: found = %v err = %v, want the read failure and nothing found", found, err)
-	}
-	if _, found, err := store.LoadFresh(ctx); !errors.Is(err, outage) || found {
-		t.Errorf("LoadFresh: found = %v err = %v, want the read failure and nothing found", found, err)
 	}
 }
 
@@ -67,33 +64,54 @@ func TestASaveThatFailsLeavesThePreviousGoogleConnectionInPlace(t *testing.T) {
 	}
 }
 
-// The resolver's rules are about when the store is read (once per instance,
-// then fresh on a rejection), so the fake has to be able to say.
-func TestMemoryCountsPlainAndFreshLoadsApart(t *testing.T) {
+// A write to a real store can time out and still have been stored. The
+// function has to cope with that, so the fake can do it.
+func TestASaveCanLandAndStillReportAFailure(t *testing.T) {
 	memory := connectionstore.NewMemory()
 	ctx := context.Background()
+	lost := errors.New("blob: the write timed out")
+	memory.SaveErrAfterStoring = lost
 
-	_, _, _ = memory.Load(ctx)
-	_, _, _ = memory.Load(ctx)
-	_, _, _ = memory.LoadFresh(ctx)
+	err := memory.Save(ctx, reconnected())
 
-	if memory.Loads != 2 || memory.FreshLoads != 1 {
-		t.Errorf("Loads = %d FreshLoads = %d, want 2 and 1", memory.Loads, memory.FreshLoads)
+	if !errors.Is(err, lost) {
+		t.Errorf("Save err = %v, want the failure", err)
+	}
+	got, found, err := memory.Load(ctx)
+	if err != nil || !found || got != reconnected() {
+		t.Errorf("Load = %+v found = %v err = %v, want the Google Connection whose save reported a failure", got, found, err)
 	}
 }
 
-// The Blob adapter authenticates every call with the credential in the
-// context it is handed, so the fake says which credential each call carried.
-func TestMemoryRecordsTheCredentialEachCallCarried(t *testing.T) {
+// Every read of the real store spends one of the plan's monthly operations,
+// and the resolver's rules are about how few it makes, so the fake has to be
+// able to say how often it was read. A read that fails was still made.
+func TestMemoryCountsEveryRead(t *testing.T) {
 	memory := connectionstore.NewMemory()
 	ctx := context.Background()
 
-	_, _, _ = memory.Load(connectionstore.WithCredential(ctx, "oidc-1"))
-	_, _, _ = memory.LoadFresh(connectionstore.WithCredential(ctx, "oidc-2"))
+	_, _, _ = memory.Load(ctx)
+	_, _, _ = memory.Load(ctx)
+	memory.LoadErr = errors.New("blob: 503 store unavailable")
+	_, _, _ = memory.Load(ctx)
+
+	if memory.Loads != 3 {
+		t.Errorf("Loads = %d, want 3", memory.Loads)
+	}
+}
+
+// The Blob adapter authenticates every call with the identity in the
+// context it is handed, so the fake says which identity each call carried.
+func TestMemoryRecordsTheIdentityEachCallCarried(t *testing.T) {
+	memory := connectionstore.NewMemory()
+	ctx := context.Background()
+
+	_, _, _ = memory.Load(connectionstore.WithIdentity(ctx, "oidc-1"))
+	_, _, _ = memory.Load(connectionstore.WithIdentity(ctx, "oidc-2"))
 	_ = memory.Save(ctx, reconnected())
 
-	if want := []string{"oidc-1", "oidc-2", ""}; !slices.Equal(memory.Credentials, want) {
-		t.Errorf("Credentials = %q, want %q", memory.Credentials, want)
+	if want := []string{"oidc-1", "oidc-2", ""}; !slices.Equal(memory.Identities, want) {
+		t.Errorf("Identities = %q, want %q", memory.Identities, want)
 	}
 }
 
@@ -108,9 +126,5 @@ func TestASavedGoogleConnectionIsWhatLoadReturns(t *testing.T) {
 	got, found, err := store.Load(ctx)
 	if err != nil || !found || got != reconnected() {
 		t.Fatalf("Load = %+v found = %v err = %v, want the saved Google Connection", got, found, err)
-	}
-	fresh, found, err := store.LoadFresh(ctx)
-	if err != nil || !found || fresh != reconnected() {
-		t.Fatalf("LoadFresh = %+v found = %v err = %v, want the saved Google Connection", fresh, found, err)
 	}
 }

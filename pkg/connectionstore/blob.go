@@ -24,9 +24,15 @@ const blobPathname = "google-connection.json"
 // calls are the ones ticket 01 proved from the Go runtime on a Preview
 // deployment (its `## Answer`); the write is not a documented API.
 //
-// It holds no credential. Each call presents the one its context carries
-// (CredentialFrom): the function's short-lived Vercel OIDC token, which is
-// only handed over on the request it arrived with.
+// It holds no identity. Each call presents the one its context carries
+// (IdentityFrom) and no other: the function's short-lived Vercel OIDC
+// token, which Vercel hands over on the request it arrived with (ticket 01:
+// the `x-vercel-oidc-token` header is the only place the Go runtime is given
+// it). It is read on every call and never kept, so a renewed token is picked
+// up as soon as Vercel sends one. The VERCEL_OIDC_TOKEN environment variable
+// is deliberately not consulted: it is empty in a deployed Go function, and
+// set on a developer's machine by `vercel env pull`, which is exactly where
+// the Household's store must stay out of reach.
 type blob struct {
 	// storeID is BLOB_STORE_ID without its `store_` prefix.
 	storeID string
@@ -61,19 +67,15 @@ func newBlob(storeID string) *blob {
 	}
 }
 
-// Load implements Store. It is a fresh read like LoadFresh: Vercel's cached
-// read lagged an overwrite by over a minute in ticket 01, and the object is
-// read once per cold start, so the cache would save nothing worth a stale
+// Load implements Store: one GET of the object, past Vercel's CDN. The
+// cached read lagged an overwrite by over a minute in ticket 01, and the
+// resolver reads so seldom that the cache would save nothing worth a stale
 // Google Connection.
-func (b *blob) Load(ctx context.Context) (Connection, bool, error) { return b.read(ctx) }
-
-// LoadFresh implements Store.
-func (b *blob) LoadFresh(ctx context.Context) (Connection, bool, error) { return b.read(ctx) }
-
-// read is one GET of the object. 404 is the absent answer; any other
-// status that is not 200 means the store could not be read (ticket 01: a
-// credential Vercel does not accept is 403, distinct from 404).
-func (b *blob) read(ctx context.Context) (Connection, bool, error) {
+//
+// 404 is the absent answer; any other status that is not 200 means the
+// store could not be read (ticket 01: an identity Vercel does not accept
+// is 403, distinct from 404).
+func (b *blob) Load(ctx context.Context) (Connection, bool, error) {
 	status, object, err := b.send(ctx, b.readTimeout, http.MethodGet, b.readURL(), nil, nil)
 	if err != nil {
 		return Connection{}, false, fmt.Errorf("connectionstore: read the Blob store: %w", err)
@@ -122,17 +124,17 @@ func (b *blob) Save(ctx context.Context, conn Connection) error {
 	return nil
 }
 
-// errNoCredential is a call whose context carried no credential.
-var errNoCredential = errors.New("the request carried no credential for the Blob store")
+// errNoIdentity is a call whose context carried no identity.
+var errNoIdentity = errors.New("the request carried no function identity for the Blob store")
 
 // send makes one authenticated request, allowed timeout to finish, and
 // returns the status and body. The body is for decoding only: Vercel's
 // error bodies never go into an error or a log, in case one echoes what it
 // was sent.
 func (b *blob) send(ctx context.Context, timeout time.Duration, method, address string, body []byte, headers map[string]string) (int, []byte, error) {
-	credential := credentialFor(ctx)
-	if credential == "" {
-		return 0, nil, errNoCredential
+	identity := strings.TrimSpace(IdentityFrom(ctx))
+	if identity == "" {
+		return 0, nil, errNoIdentity
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -140,7 +142,7 @@ func (b *blob) send(ctx context.Context, timeout time.Duration, method, address 
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+credential)
+	req.Header.Set("Authorization", "Bearer "+identity)
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
@@ -159,18 +161,6 @@ func (b *blob) send(ctx context.Context, timeout time.Duration, method, address 
 // maxBlobAnswer bounds what is read of an answer. The object is three short
 // fields; nothing Vercel sends back here comes near this.
 const maxBlobAnswer = 64 << 10
-
-// credentialFor is the credential for this one call: the one the request
-// brought (ticket 01: the `x-vercel-oidc-token` header is the only place
-// the Go runtime is given it), else VERCEL_OIDC_TOKEN, where Vercel
-// documents it and where ticket 01 found it empty. Read on every call and
-// never kept, so a renewed token is picked up as soon as Vercel sends one.
-func credentialFor(ctx context.Context) string {
-	if credential := strings.TrimSpace(CredentialFrom(ctx)); credential != "" {
-		return credential
-	}
-	return strings.TrimSpace(os.Getenv("VERCEL_OIDC_TOKEN"))
-}
 
 // writeURL is where the object is written. The write API is one host for
 // every store (the store is named in a header) and takes the pathname,
@@ -191,12 +181,13 @@ func (b *blob) readURL() string {
 // when the deployment has none), and whether there is one.
 //
 // There is one only where Vercel says this is Production or Preview
-// (VERCEL_ENV, which Vercel sets on every deployment) and a store has been
-// connected. That holds by itself, whatever the local-file branch decides:
-// `vercel dev` (development), `go test` and any host that sets nothing never
-// reach the Household's store, even with its identifier pulled into .env.
+// (VERCEL_ENV, which Vercel sets on every deployment), a store has been
+// connected, and nothing says this is a developer's machine. That holds by
+// itself, whatever FromEnv decides before asking: `vercel dev`, `go test`
+// and any host that sets nothing never reach the Household's store, even
+// with the deployed app's variables pulled into .env.
 func blobStore(storeID string) (Store, bool) {
-	if storeID == "" {
+	if storeID == "" || localDevelopment() {
 		return nil, false
 	}
 	switch strings.TrimSpace(os.Getenv("VERCEL_ENV")) {

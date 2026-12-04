@@ -29,14 +29,19 @@ type Choice struct {
 }
 
 // FromEnv chooses the Connection Store from the environment. Local
-// development is asked first, so a developer's machine never reaches the
-// Blob store even when its identifier has been pulled into .env.
-// BLOB_STORE_ID is optional: a deployment without it has no store.
+// development is decided first and is final: a developer's machine gets its
+// local file or no store at all, never the Blob store, even when the
+// deployed app's variables (the store's identifier, VERCEL_ENV=production)
+// have been pulled into .env. BLOB_STORE_ID is optional: a deployment
+// without it has no store.
 //
 // Each branch lives in its own file: localfile.go and blob.go.
 func FromEnv() Choice {
-	if store, ok := localFileStore(); ok {
-		return Choice{Kind: LocalFile, Store: store}
+	if localDevelopment() {
+		if store, ok := localFileStore(); ok {
+			return Choice{Kind: LocalFile, Store: store}
+		}
+		return Choice{}
 	}
 	if store, ok := blobStore(strings.TrimSpace(os.Getenv("BLOB_STORE_ID"))); ok {
 		return Choice{Kind: Blob, Store: store}

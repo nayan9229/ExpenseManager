@@ -315,7 +315,7 @@ func TestADeadGoogleConnectionIsReportedInPlainWordsWithNothingFromGoogle(t *tes
 			if status != http.StatusBadGateway || body["code"] != "GOOGLE_DISCONNECTED" {
 				t.Fatalf("status = %d body = %v, want 502 GOOGLE_DISCONNECTED", status, body)
 			}
-			if want := "The Google Connection is disconnected. The Admin can Reconnect Google from Admin Mode."; body["message"] != want {
+			if want := "The Google Connection is disconnected. Ask the Admin to Reconnect Google."; body["message"] != want {
 				t.Errorf("message = %q, want the fixed message %q", body["message"], want)
 			}
 			for _, leak := range []string{householdFolder, "http", "googleapis", "invalid_grant"} {

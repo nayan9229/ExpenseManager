@@ -32,6 +32,9 @@ type fixture struct {
 	consent *googleconsent.Fake
 	store   *connectionstore.Memory
 	srv     *httptest.Server
+	// reconnections are the Google Connections the function said it had
+	// just saved, in order.
+	reconnections []connectionstore.Connection
 }
 
 // newFixture starts the function. Each configure may change the Service
@@ -44,6 +47,7 @@ func newFixture(t *testing.T, configure ...func(*googleconnection.Service)) *fix
 		Consent:     f.consent,
 		Connections: connectionstore.Choice{Kind: connectionstore.Blob, Store: f.store},
 		FolderID:    householdFolder,
+		Reconnected: func(conn connectionstore.Connection) { f.reconnections = append(f.reconnections, conn) },
 	}
 	for _, change := range configure {
 		change(&svc)
@@ -344,6 +348,32 @@ func TestOnlyGetAndPostAreServed(t *testing.T) {
 	}
 	if len(f.consent.Exchanges) != 0 {
 		t.Errorf("exchanges = %+v, want none for a method that is not served", f.consent.Exchanges)
+	}
+}
+
+// Like every guarded function, this one looks at the Session before the
+// method: a device that is not paired learns nothing about what is served
+// here, not even which methods. Only Google's return (a GET carrying its
+// query) gets in without a Session.
+func TestAnUnpairedDeviceIsRefusedBeforeItsMethodIsLookedAt(t *testing.T) {
+	f := newFixture(t)
+	f.consent.Grant = googleconsent.Grant{RefreshToken: "1//new", Email: "admin@example.com", OwnsFolder: true}
+	state := f.start(t).Query().Get("state")
+
+	for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodPost} {
+		for _, query := range []string{"", "code=4/0Code&state=" + state, "error=access_denied&state=" + state} {
+			a := f.send(t, method, query)
+
+			if a.status != http.StatusUnauthorized || a.body["code"] != "NOT_PAIRED" {
+				t.Errorf("%s ?%s: status = %d body = %s, want 401 NOT_PAIRED", method, query, a.status, a.raw)
+			}
+			if allow := a.header.Get("Allow"); allow != "" {
+				t.Errorf("%s ?%s: Allow = %q, want an unpaired device not told which methods are served", method, query, allow)
+			}
+		}
+	}
+	if len(f.consent.Exchanges) != 0 {
+		t.Errorf("exchanges = %+v, want none: only a GET is Google's return", f.consent.Exchanges)
 	}
 }
 

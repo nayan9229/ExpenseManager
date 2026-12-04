@@ -1,6 +1,7 @@
 package googleconnection_test
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -65,11 +66,26 @@ func (f *fixture) comeBack(t *testing.T, query url.Values, prepare ...func(*http
 	return a.header.Get("Location")
 }
 
-// unchanged asserts the Connection Store still holds previous, exactly.
+// unchanged asserts the Connection Store still holds previous, exactly, and
+// that the function did not say it had saved anything.
 func (f *fixture) unchanged(t *testing.T) {
 	t.Helper()
 	if conn, found := f.stored(t); !found || conn != previous {
 		t.Errorf("stored = %+v (found %v), want the previous Google Connection untouched", conn, found)
+	}
+	if len(f.reconnections) != 0 {
+		t.Errorf("the function reported %d saved Google Connections, want none for a Reconnect that did not happen", len(f.reconnections))
+	}
+}
+
+// reported asserts the function said, once, that it had just saved what the
+// Connection Store now holds: that is what lets the instance that saved it
+// use it at once.
+func (f *fixture) reported(t *testing.T) {
+	t.Helper()
+	conn, found := f.stored(t)
+	if !found || len(f.reconnections) != 1 || f.reconnections[0] != conn {
+		t.Errorf("the function reported %+v as saved, want the stored Google Connection, once: %+v", f.reconnections, conn)
 	}
 }
 
@@ -145,7 +161,7 @@ func TestWithoutAGoodStateNothingIsExchangedAndNothingChanges(t *testing.T) {
 // The Blob Connection Store authenticates with the function's own identity,
 // which Vercel hands over on a request header and nowhere else. Return has
 // no Session and still has to carry it to the save.
-func TestTheSaveCarriesTheFunctionsCredentialToTheConnectionStore(t *testing.T) {
+func TestTheSaveCarriesTheFunctionsIdentityToTheConnectionStore(t *testing.T) {
 	f := connected(t)
 	f.consent.Grant = adminGrant
 	query := f.returning(t)
@@ -155,8 +171,8 @@ func TestTheSaveCarriesTheFunctionsCredentialToTheConnectionStore(t *testing.T) 
 	if location != "/?google=reconnected" {
 		t.Fatalf("redirected to %q, want /?google=reconnected", location)
 	}
-	if got := f.store.Credentials[len(f.store.Credentials)-1]; got != "this-requests-oidc-token" {
-		t.Errorf("the save carried credential %q, want the one this request arrived with", got)
+	if got := f.store.Identities[len(f.store.Identities)-1]; got != "this-requests-oidc-token" {
+		t.Errorf("the save carried identity %q, want the one this request arrived with", got)
 	}
 }
 
@@ -379,7 +395,74 @@ func TestASaveThatFailsIsAFailureAndThePreviousGoogleConnectionStays(t *testing.
 	if location != "/?google=failed" {
 		t.Errorf("redirected to %q, want /?google=failed", location)
 	}
+	if f.store.Loads != 1 {
+		t.Errorf("the store was read %d times after the failed save, want once", f.store.Loads)
+	}
 	f.unchanged(t)
+}
+
+// A save can fail to answer and still have been stored: the write to the
+// Blob store takes about a second, and one that times out may have landed.
+// Telling the Admin "nothing was changed" would then be untrue, and every
+// device would go on to use the new Google Connection regardless. So after a
+// save that reports a failure the store is read once, and what it holds
+// decides.
+func TestASaveThatReportsAFailureButLandedIsAReconnect(t *testing.T) {
+	f := connected(t)
+	f.consent.Grant = adminGrant
+	f.store.SaveErrAfterStoring = context.DeadlineExceeded
+
+	location := f.comeBack(t, f.returning(t))
+
+	if location != "/?google=reconnected" {
+		t.Errorf("redirected to %q, want /?google=reconnected", location)
+	}
+	if f.store.Loads != 1 {
+		t.Errorf("the store was read %d times after the save, want once", f.store.Loads)
+	}
+	if conn, found := f.stored(t); !found || conn.RefreshToken != newRefresh || conn.Email != "admin@example.com" {
+		t.Errorf("stored = %+v (found %v), want the new Google Connection", conn, found)
+	}
+	f.reported(t)
+}
+
+// Only the store holding exactly what was sent makes a failed save a
+// success. A store that cannot be asked, or that holds anything else, is a
+// failure.
+func TestASaveThatReportsAFailureIsAFailureUnlessTheStoreHoldsWhatWasSent(t *testing.T) {
+	cases := map[string]func(*testing.T) *fixture{
+		"the store cannot be read either": func(t *testing.T) *fixture {
+			f := connected(t)
+			f.store.LoadErr = errors.New("blob: 503 store unavailable")
+			return f
+		},
+		"nothing is stored": func(t *testing.T) *fixture { return newFixture(t) },
+		"the store holds the same grant saved at another time": func(t *testing.T) *fixture {
+			f := newFixture(t)
+			earlier := connectionstore.Connection{
+				RefreshToken:  newRefresh,
+				Email:         "admin@example.com",
+				ReconnectedAt: time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC),
+			}
+			if err := f.store.Save(t.Context(), earlier); err != nil {
+				t.Fatal(err)
+			}
+			return f
+		},
+	}
+	for name, fixtureFor := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := fixtureFor(t)
+			f.consent.Grant = adminGrant
+			f.store.SaveErr = context.DeadlineExceeded
+
+			location := f.comeBack(t, f.returning(t))
+
+			if location != "/?google=failed" {
+				t.Errorf("redirected to %q, want /?google=failed", location)
+			}
+		})
+	}
 }
 
 func TestAReconnectByTheFoldersOwnerSavesTheNewGoogleConnection(t *testing.T) {
@@ -404,4 +487,5 @@ func TestAReconnectByTheFoldersOwnerSavesTheNewGoogleConnection(t *testing.T) {
 	if len(f.consent.Exchanges) != 1 || f.consent.Exchanges[0] != want[0] {
 		t.Errorf("exchanges = %+v, want %+v", f.consent.Exchanges, want)
 	}
+	f.reported(t)
 }

@@ -39,7 +39,14 @@ import {
   repairWarnings,
   type Bar,
 } from '../lib/adminMode'
-import { ADMIN_DISCONNECTED, googleConnectionView, isGoogleDisconnected, reconnectStartProblem } from '../lib/googleConnection'
+import {
+  ADMIN_DISCONNECTED,
+  googleConnectionView,
+  isGoogleDisconnected,
+  reconnectStartProblem,
+  whileOpeningGoogle,
+  type PageChange,
+} from '../lib/googleConnection'
 import { dayLabel, istToday } from '../lib/istDate'
 import { monthLabel, monthOf, shiftMonth, type Month } from '../lib/month'
 import type { ExpenseDraft } from '../lib/quickExpense'
@@ -304,15 +311,26 @@ function ReconnectGoogleButton({ variant = 'primary', onUnpaired }: { variant?: 
   const [state, setState] = useState<ReconnectState>({ kind: 'idle' })
   const starting = state.kind === 'starting'
 
-  // The window is leaving for Google, so the button stays busy. Coming back
-  // with the browser's Back button can restore this very page: free it then.
+  // The window is leaving for Google, so the button stays busy. It is freed
+  // when the Admin is back on this very page without a reload; the rule is
+  // `whileOpeningGoogle`.
   useEffect(() => {
-    const onShow = (event: PageTransitionEvent) => {
-      if (event.persisted) setState({ kind: 'idle' })
+    if (!starting) return
+    let wasHidden = document.visibilityState === 'hidden'
+    const onChange = (change: PageChange) => {
+      const wait = whileOpeningGoogle(wasHidden, change)
+      wasHidden = wait.wasHidden
+      if (wait.free) setState({ kind: 'idle' })
     }
+    const onShow = (event: PageTransitionEvent) => onChange({ kind: 'shown', restored: event.persisted })
+    const onVisibility = () => onChange({ kind: document.visibilityState === 'hidden' ? 'hidden' : 'visible' })
     window.addEventListener('pageshow', onShow)
-    return () => window.removeEventListener('pageshow', onShow)
-  }, [])
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pageshow', onShow)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [starting])
 
   async function reconnect() {
     setState({ kind: 'starting' })

@@ -154,7 +154,9 @@ a `builds` section.
 4. Create the private Blob store for the Google Connection and connect it to
    the project for Production and Preview. The wizard does it, and leaves a
    store that is already connected alone. By hand, with Vercel CLI 68.6.0 or
-   newer (`npx vercel@latest` in place of `vercel` works):
+   newer (`npx vercel@68.6.0` in place of `vercel` works; that is the version
+   these commands were confirmed on, and the one the wizard fetches when the
+   installed CLI is older):
 
    ```sh
    vercel storage status   # a google-connection row already? skip the next two lines
@@ -311,8 +313,16 @@ Where the stored one lives:
   environment variable alone, as before, and no Reconnect action is offered.
 
 The Hobby plan includes 10,000 simple Blob operations a month and locks the
-store for 30 days when that is exceeded. One read per function cold start is
-far inside it for one Household, and the fallback covers a lockout.
+store for 30 days when that is exceeded. A locked store cannot be read (the
+fallback covers that) and cannot be saved to, so Reconnect fails until it
+unlocks.
+
+- **While the Google Connection works**, the store is read once per function
+  cold start, far inside the quota for one Household.
+- **While it is dead**, a function looks in the store for a Reconnect when a
+  request arrives, at most once every ten seconds: about one read per failed
+  request. A phone left open with an Expense waiting retries every five
+  minutes, which is about 290 reads a day. Reconnect within days, not weeks.
 
 ### Where Reconnect is offered
 
@@ -439,6 +449,13 @@ saves the Google Connection to `.google-connection.local.json` in the
 repository root (git-ignored) and never reads or writes the Blob store, so a
 Reconnect on localhost does not affect Production. Delete the file and the
 local server is back on `GOOGLE_REFRESH_TOKEN` from `.env`.
+
+Under `vercel dev` this is automatic: the functions it starts use the local
+file whatever `.env` holds, including a `BLOB_STORE_ID` or a
+`VERCEL_ENV=production` line copied from `vercel env pull`. Where the local
+server offers no Reconnect (a machine on which the Go dev server cannot hand
+its functions `VERCEL_DEV_PORT_FILE`, the sign the app looks for), add
+`VERCEL_ENV=development` to `.env`: that line is the manual switch.
 
 Four traps, all already handled in the repository; keep them that way:
 
