@@ -20,7 +20,11 @@ import (
 // disconnectedMessage is all the app is told about a dead Google Connection.
 // It is fixed on purpose: what Google answered names the Household's Drive
 // folder and Google's own addresses, and none of that may reach a screen.
-const disconnectedMessage = "The Google Connection is disconnected. The Admin can Reconnect Google from Admin Mode."
+//
+// A few screens print it as it is (the Offline Queue's last error, a failed
+// repair), to any Member and on deployments where Reconnect is not offered,
+// so it promises no button and no Admin Mode: it says who to ask.
+const disconnectedMessage = "The Google Connection is disconnected. Ask the Admin to Reconnect Google."
 
 // Write answers a request whose Drive or Sheets call failed with err.
 //
