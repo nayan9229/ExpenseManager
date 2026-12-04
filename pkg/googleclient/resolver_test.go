@@ -3,8 +3,10 @@ package googleclient
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 
@@ -24,20 +26,51 @@ type fakeGoogle struct {
 	refreshTokens []string
 	// bearers are the Authorization headers the APIs received, in order.
 	bearers []string
+	// dead are the refresh tokens Google rejects with `invalid_grant`.
+	dead []string
+	// expiresIn is the lifetime in seconds of the access tokens Google
+	// issues. The OAuth client renews one with under ten seconds left, so a
+	// test sets 1 to have every request ask Google again.
+	expiresIn int
 }
 
+// coldStart makes the next request the first a function instance sees: it
+// drops what the instance keeps between requests (the stored Google
+// Connection it loaded and its access tokens).
+func coldStart() {
+	held.Lock()
+	held.loaded, held.refreshToken = false, ""
+	held.Unlock()
+	tokenSources.Lock()
+	tokenSources.byToken = nil
+	tokenSources.Unlock()
+}
+
+// newFakeGoogle starts a Google for one test, and a function instance that
+// has served nothing yet, so no test sees what another left behind.
 func newFakeGoogle(t *testing.T) *fakeGoogle {
 	t.Helper()
-	g := &fakeGoogle{token: func(w http.ResponseWriter, _ *http.Request) {
+	coldStart()
+	t.Cleanup(coldStart)
+	g := &fakeGoogle{expiresIn: 3599}
+	g.token = func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"ya29.fresh","token_type":"Bearer","expires_in":3599}`))
-	}}
+		_, _ = fmt.Fprintf(w, `{"access_token":"ya29.fresh","token_type":"Bearer","expires_in":%d}`, g.expiresIn)
+	}
 	g.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/token" {
 			_ = r.ParseForm()
 			g.mu.Lock()
-			g.refreshTokens = append(g.refreshTokens, r.PostForm.Get("refresh_token"))
+			presented := r.PostForm.Get("refresh_token")
+			g.refreshTokens = append(g.refreshTokens, presented)
+			dead := slices.Contains(g.dead, presented)
 			g.mu.Unlock()
+			if dead {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(invalidGrant))
+				return
+			}
 			g.token(w, r)
 			return
 		}
@@ -55,14 +88,30 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 // deployment whose GOOGLE_REFRESH_TOKEN is refreshToken and which has no
 // Connection Store, with g as its Google.
 func (g *fakeGoogle) resolver(ctx context.Context, refreshToken string) *Resolver {
+	return g.request(ctx, refreshToken, nil)
+}
+
+// request builds, for a request whose context is ctx, the resolver of a
+// deployment whose GOOGLE_REFRESH_TOKEN is refreshToken and whose Connection
+// Store is store (nil for none), with g as its Google. Every call is another
+// request reaching the same function instance.
+func (g *fakeGoogle) request(ctx context.Context, refreshToken string, store connectionstore.Store) *Resolver {
 	resolver := NewResolver(ctx, Config{
 		ClientID:      "id.apps.googleusercontent.com",
 		ClientSecret:  "GOCSPX-secret",
 		RefreshToken:  refreshToken,
 		DriveFolderID: "folder-123",
-	}, nil)
+	}, store)
 	resolver.tokenURL = g.URL + "/token"
 	return resolver
+}
+
+// presented returns the refresh tokens Google's token endpoint has been
+// shown so far, in order.
+func (g *fakeGoogle) presented() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.refreshTokens)
 }
 
 // services builds the Google client against g for a deployment whose
@@ -76,6 +125,18 @@ func (g *fakeGoogle) services(t *testing.T, refreshToken string) Services {
 	svc.Drive.BasePath = g.URL + "/drive/v3/"
 	svc.Sheets.BasePath = g.URL + "/"
 	return svc
+}
+
+// invalidGrant is what Google answers a refresh token that has expired, been
+// revoked or outlived a password change.
+const invalidGrant = `{"error":"invalid_grant","error_description":"Token has been expired or revoked."}`
+
+// rejects makes Google reject each of refreshTokens with `invalid_grant`
+// from now on, and go on accepting any other.
+func (g *fakeGoogle) rejects(refreshTokens ...string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.dead = append(g.dead, refreshTokens...)
 }
 
 // refuses makes Google's token endpoint answer every refresh with status and
@@ -112,7 +173,7 @@ func callers(g *fakeGoogle, svc Services) map[string]func() error {
 
 func TestADeadGoogleConnectionReachesEveryCallerAsTheDisconnectedError(t *testing.T) {
 	google := newFakeGoogle(t)
-	google.refuses(http.StatusBadRequest, `{"error":"invalid_grant","error_description":"Token has been expired or revoked."}`)
+	google.refuses(http.StatusBadRequest, invalidGrant)
 	svc := google.services(t, "1//0revoked")
 
 	for name, call := range callers(google, svc) {
@@ -168,21 +229,6 @@ func TestAnAccessTokenIsStillMintedWhenTheRequestsContextIsOver(t *testing.T) {
 
 	if err != nil || token.AccessToken != "ya29.fresh" {
 		t.Fatalf("token = %+v err = %v, want the access token Google issued", token, err)
-	}
-}
-
-// The request's context is what carries the Connection Store's credential,
-// so the resolver has to hold on to it for the store reads it will make.
-// Nothing reads the store yet, so there is no behaviour to observe from
-// outside and this looks at what the resolver kept; the test that replaces
-// it asserts on what reached the store.
-func TestTheResolverKeepsTheRequestsContextForItsConnectionStoreReads(t *testing.T) {
-	ctx := connectionstore.WithCredential(context.Background(), "eyJ.function.oidc")
-
-	resolver := NewResolver(ctx, Config{RefreshToken: "1//0unused"}, connectionstore.NewMemory())
-
-	if got := connectionstore.CredentialFrom(resolver.ctx); got != "eyJ.function.oidc" {
-		t.Errorf("credential in the kept context = %q, want the request's", got)
 	}
 }
 
