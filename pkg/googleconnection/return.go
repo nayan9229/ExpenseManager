@@ -1,0 +1,102 @@
+package googleconnection
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/nayan9229/ExpenseManager/pkg/connectionstore"
+	"github.com/nayan9229/ExpenseManager/pkg/session"
+)
+
+// outcome is how a Reconnect ended: the one thing the app is told when
+// Google sends the browser back. These five values are the wire contract
+// with the app, which shows a sentence of its own for each.
+type outcome string
+
+const (
+	// reconnected: the new Google Connection is saved.
+	reconnected outcome = "reconnected"
+	// wrongAccount: the Google account that granted access does not own the
+	// Household's folder.
+	wrongAccount outcome = "wrong-account"
+	// cancelled: the Admin backed out on Google's screen.
+	cancelled outcome = "cancelled"
+	// expired: the `state` is missing, forged or older than ten minutes;
+	// the Admin starts again.
+	expired outcome = "expired"
+	// failed: anything else. Nothing was saved.
+	failed outcome = "failed"
+)
+
+// isReturn reports whether r is Google sending the browser back: a GET
+// carrying any of the parameters Google's redirect carries.
+func isReturn(r *http.Request) bool {
+	query := r.URL.Query()
+	return query.Has("code") || query.Has("error") || query.Has("state")
+}
+
+// comeBack answers Return: always a redirect to the app's own root carrying
+// one outcome marker and nothing else. The address is a constant path plus
+// one of five constant words, so nothing Google or the caller sent can steer
+// it or leak through it. Why it ended that way is deliberately not said, here
+// or in a log: the details would be Google's words about a code and a token.
+func comeBack(build func(*http.Request) (Service, error), w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, "/?google="+string(finish(build, r)), http.StatusFound)
+}
+
+// finish does the work of Return and names how it ended. Every way out
+// before the Save leaves the stored Google Connection as it was; the
+// previous grant is never revoked at Google, so the environment variable
+// fallback keeps working.
+func finish(build func(*http.Request) (Service, error), r *http.Request) outcome {
+	query := r.URL.Query()
+	secret, err := session.SecretFromEnv()
+	if err != nil {
+		return failed
+	}
+	// The signed state is Return's only authentication (the browser Google
+	// sends back may not hold the Session cookie), so it is checked before
+	// anything Google sent is looked at, let alone exchanged.
+	if session.VerifyState(secret, StatePurpose, query.Get("state"), time.Now()) != nil {
+		return expired
+	}
+	// Google reports the Admin pressing cancel as `access_denied`
+	// (RFC 6749, section 4.1.2.1). Any other error is not the Admin's doing.
+	// An error always wins over a code that came with it.
+	if query.Has("error") {
+		if query.Get("error") == "access_denied" {
+			return cancelled
+		}
+		return failed
+	}
+	code := query.Get("code")
+	if code == "" {
+		return failed
+	}
+	s, err := build(r)
+	if err != nil || !s.canReconnect() {
+		return failed
+	}
+	grant, err := s.Consent.Exchange(r.Context(), returnAddress(r), code, s.FolderID)
+	if err != nil {
+		return failed
+	}
+	// The one server-side gate (docs/adr/0004): the granting account must
+	// own the Household's folder. Nothing is saved before it.
+	if !grant.OwnsFolder {
+		return wrongAccount
+	}
+	if grant.RefreshToken == "" {
+		return failed
+	}
+	err = s.Connections.Store.Save(r.Context(), connectionstore.Connection{
+		RefreshToken:  grant.RefreshToken,
+		Email:         grant.Email,
+		ReconnectedAt: time.Now().UTC().Truncate(time.Second),
+	})
+	if err != nil {
+		return failed
+	}
+	return reconnected
+}
