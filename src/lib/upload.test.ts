@@ -148,6 +148,17 @@ describe('uploadReceipt', () => {
     expect(drive.puts).toHaveLength(1)
   })
 
+  test('a dead Google Connection is not retried and surfaces as the ApiError: only a Reconnect helps', async () => {
+    const sessions = fakeSessionEndpoint([{ status: 502, body: { code: 'GOOGLE_DISCONNECTED', message: 'Google is disconnected.' } }])
+    const drive = fakeDrive([created('drive-file-1')])
+
+    const upload = uploadReceipt(receipt(), { fetchImpl: sessions.fetchImpl, put: drive.put, sleep: noSleep })
+
+    await expect(upload).rejects.toMatchObject({ status: 502, code: 'GOOGLE_DISCONNECTED' })
+    expect(sessions.requests).toHaveLength(1)
+    expect(drive.puts).toHaveLength(0)
+  })
+
   test('a 2xx without a file ID is not retried: the file is in Drive, a retry would upload it twice', async () => {
     const drive = fakeDrive([{ status: 200, body: '' }])
 
