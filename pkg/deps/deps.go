@@ -1,5 +1,6 @@
 // Package deps is the composition root for the Google-backed functions: it
-// turns the environment into the production Ledger and ReceiptStore seams.
+// turns the environment into the production Ledger and ReceiptStore seams,
+// the connection resolver behind them and the deployment's Connection Store.
 // Handlers call FromEnv once per request after the Session check, so a
 // missing variable becomes a 500 SERVER_MISCONFIGURED, never a panic.
 package deps
@@ -7,6 +8,7 @@ package deps
 import (
 	"context"
 
+	"github.com/nayan9229/ExpenseManager/pkg/connectionstore"
 	"github.com/nayan9229/ExpenseManager/pkg/googleclient"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
@@ -18,6 +20,13 @@ type Deps struct {
 	Ledger ledger.Ledger
 	// FolderID is the Household's Drive folder (GOOGLE_DRIVE_FOLDER_ID).
 	FolderID string
+	// Resolver is the connection resolver Store and Ledger reach Google
+	// through: the oauth2.TokenSource for the resolved Google Connection.
+	Resolver *googleclient.Resolver
+	// Connections is the Connection Store the environment chose. Its Kind is
+	// connectionstore.None, and its Store nil, on a deployment with nowhere
+	// to store a Google Connection.
+	Connections connectionstore.Choice
 }
 
 // FromEnv builds the production seams. The error names every missing
@@ -27,13 +36,17 @@ func FromEnv(ctx context.Context) (Deps, error) {
 	if err != nil {
 		return Deps{}, err
 	}
-	svc, err := googleclient.NewServices(ctx, cfg)
+	connections := connectionstore.FromEnv()
+	resolver := googleclient.NewResolver(cfg, connections.Store)
+	svc, err := googleclient.NewServices(ctx, resolver)
 	if err != nil {
 		return Deps{}, err
 	}
 	return Deps{
-		Store:    receiptstore.NewDrive(svc.Drive, svc.HTTP),
-		Ledger:   ledger.NewSheets(svc.Sheets, svc.Drive, cfg.DriveFolderID, cfg.SheetID),
-		FolderID: cfg.DriveFolderID,
+		Store:       receiptstore.NewDrive(svc.Drive, svc.HTTP),
+		Ledger:      ledger.NewSheets(svc.Sheets, svc.Drive, cfg.DriveFolderID, cfg.SheetID),
+		FolderID:    cfg.DriveFolderID,
+		Resolver:    resolver,
+		Connections: connections,
 	}, nil
 }
