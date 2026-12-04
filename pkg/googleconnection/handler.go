@@ -59,9 +59,10 @@ type Started struct {
 	URL string `json:"url"`
 }
 
-// StatePurpose is the purpose the OAuth `state` is signed for
-// (session.SignState). It is what keeps a `state` from ever being a Session
-// and a Session from ever being a `state`.
+// StatePurpose is the purpose the OAuth `state` is signed for: the marker
+// that keeps a state minted for anything else from standing in for one
+// minted by Start. (That a `state` is never a Session, nor a Session a
+// `state`, is session.SignState's doing.)
 const StatePurpose = "google-reconnect"
 
 // stateLifetime is how long the Admin has to get through Google's screens.
