@@ -69,10 +69,13 @@ func (g *Google) oauth(returnAddress string) *oauth2.Config {
 
 // Address implements Consent. Offline access with the consent prompt forced
 // is what makes Google issue a refresh token on every grant, not only on an
-// account's first
+// account's first. The account chooser is forced as well (`prompt` takes a
+// space-delimited list): a phone signed in to a single Google account would
+// otherwise skip it, and an Admin sent back for picking the wrong account
+// could not pick another
 // (https://developers.google.com/identity/protocols/oauth2/web-server#creatingclient).
 func (g *Google) Address(returnAddress, state string) string {
-	return g.oauth(returnAddress).AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "consent"))
+	return g.oauth(returnAddress).AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "select_account consent"))
 }
 
 // Exchange implements Consent.

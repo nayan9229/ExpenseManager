@@ -418,8 +418,11 @@ func TestTheConsentAddressAsksGoogleForALastingGrantOfTheTwoScopes(t *testing.T)
 		"state":         {"the-signed-state"},
 		// Offline access with the consent prompt forced is what makes Google
 		// issue a refresh token every time, not only on the first grant.
+		// The account chooser is forced too: without it a phone signed in to
+		// one Google account goes straight to consent as that account, and
+		// an Admin who picked the wrong one could never pick another.
 		"access_type": {"offline"},
-		"prompt":      {"consent"},
+		"prompt":      {"select_account consent"},
 	}
 	if got := u.Query(); got.Encode() != want.Encode() {
 		t.Errorf("parameters =\n  %v\nwant\n  %v", got, want)
