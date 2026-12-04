@@ -3,6 +3,7 @@ package bootstrap_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nayan9229/ExpenseManager/pkg/bootstrap"
+	"github.com/nayan9229/ExpenseManager/pkg/googleclient"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
 	"github.com/nayan9229/ExpenseManager/pkg/session"
@@ -291,6 +293,40 @@ func TestAGoogleFailureIsReportedNotHidden(t *testing.T) {
 	}
 }
 
+// deadConnection is what a Ledger or Receipt Store call fails with when the
+// Google Connection is dead, as it reaches the handler in production: the
+// Household's folder ID and Google's address wrapped around
+// googleclient.ErrDisconnected.
+func deadConnection() error {
+	return fmt.Errorf(`drive: list "Receipts" under %s: Get "https://www.googleapis.com/drive/v3/files?q=parents": %w: oauth2: "invalid_grant" "Token has been expired or revoked."`, householdFolder, googleclient.ErrDisconnected)
+}
+
+func TestADeadGoogleConnectionIsReportedInPlainWordsWithNothingFromGoogle(t *testing.T) {
+	for name, fail := range map[string]func(fixture){
+		"the Receipt Store fails": func(f fixture) { f.store.Err = deadConnection() },
+		"the Ledger fails":        func(f fixture) { f.ledger.Err = deadConnection() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			fail(f)
+
+			status, body := call(t, f.srv, http.MethodPost, pairedCookie(t))
+
+			if status != http.StatusBadGateway || body["code"] != "GOOGLE_DISCONNECTED" {
+				t.Fatalf("status = %d body = %v, want 502 GOOGLE_DISCONNECTED", status, body)
+			}
+			if want := "The Google Connection is disconnected. The Admin can Reconnect Google from Admin Mode."; body["message"] != want {
+				t.Errorf("message = %q, want the fixed message %q", body["message"], want)
+			}
+			for _, leak := range []string{householdFolder, "http", "googleapis", "invalid_grant"} {
+				if strings.Contains(fmt.Sprint(body), leak) {
+					t.Errorf("body = %v, which must not contain %q", body, leak)
+				}
+			}
+		})
+	}
+}
+
 func TestMissingGoogleConfigIsReportedNotPanicked(t *testing.T) {
 	t.Setenv("JWT_SECRET", jwtSecret)
 	for _, name := range []string{"GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN", "GOOGLE_DRIVE_FOLDER_ID", "GOOGLE_SHEET_ID"} {
@@ -306,6 +342,66 @@ func TestMissingGoogleConfigIsReportedNotPanicked(t *testing.T) {
 	}
 	if msg, _ := body["message"].(string); !strings.Contains(msg, "GOOGLE_REFRESH_TOKEN") {
 		t.Fatalf("message = %q, want it to name the missing variables", msg)
+	}
+}
+
+// googleRefusing stands in for Google on the default transport, which is
+// what the production wiring reaches Google through: the token endpoint
+// answers `invalid_grant`, any other Google address fails the test, and
+// everything else (the test's own server) goes through untouched.
+type googleRefusing struct {
+	t        *testing.T
+	through  http.RoundTripper
+	refusals int
+}
+
+func (g *googleRefusing) RoundTrip(req *http.Request) (*http.Response, error) {
+	switch {
+	case req.URL.Host == "oauth2.googleapis.com":
+		g.refusals++
+		rec := httptest.NewRecorder()
+		rec.Header().Set("Content-Type", "application/json")
+		rec.WriteHeader(http.StatusBadRequest)
+		rec.WriteString(`{"error":"invalid_grant","error_description":"Token has been expired or revoked."}`)
+		res := rec.Result()
+		res.Request = req
+		return res, nil
+	case strings.HasSuffix(req.URL.Host, "googleapis.com"), strings.HasSuffix(req.URL.Host, "google.com"):
+		g.t.Errorf("Google was called at %s without a token", req.URL)
+		return nil, errors.New("no network in tests")
+	}
+	return g.through.RoundTrip(req)
+}
+
+// The production wiring end to end: the real Receipt Store and Ledger
+// adapters over a Google Connection that Google rejects. A dead Google
+// Connection is something the Admin fixes with a Reconnect, never a server
+// that is set up wrong.
+func TestADeadGoogleConnectionInProductionIsNeverAMisconfiguredServer(t *testing.T) {
+	t.Setenv("JWT_SECRET", jwtSecret)
+	t.Setenv("GOOGLE_CLIENT_ID", "client-id.apps.googleusercontent.com")
+	t.Setenv("GOOGLE_CLIENT_SECRET", "client-secret")
+	t.Setenv("GOOGLE_REFRESH_TOKEN", "1//0revoked-for-the-bootstrap-suite")
+	t.Setenv("GOOGLE_DRIVE_FOLDER_ID", "1HouseholdFolderIdInDrive")
+	t.Setenv("GOOGLE_SHEET_ID", "")
+	google := &googleRefusing{t: t, through: http.DefaultTransport}
+	http.DefaultTransport = google
+	t.Cleanup(func() { http.DefaultTransport = google.through })
+	srv := httptest.NewServer(http.HandlerFunc(bootstrap.Handler))
+	t.Cleanup(srv.Close)
+
+	status, body := call(t, srv, http.MethodPost, pairedCookie(t))
+
+	if status != http.StatusBadGateway || body["code"] != "GOOGLE_DISCONNECTED" {
+		t.Fatalf("status = %d body = %v, want 502 GOOGLE_DISCONNECTED", status, body)
+	}
+	for _, leak := range []string{"1HouseholdFolderIdInDrive", "http", "googleapis", "invalid_grant"} {
+		if strings.Contains(fmt.Sprint(body), leak) {
+			t.Errorf("body = %v, which must not contain %q", body, leak)
+		}
+	}
+	if google.refusals == 0 {
+		t.Error("Google's token endpoint was never asked, so nothing was proven")
 	}
 }
 

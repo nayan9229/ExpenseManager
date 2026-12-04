@@ -7,6 +7,7 @@ import (
 
 	"github.com/nayan9229/ExpenseManager/pkg/deps"
 	"github.com/nayan9229/ExpenseManager/pkg/endpoint"
+	"github.com/nayan9229/ExpenseManager/pkg/googleerror"
 	"github.com/nayan9229/ExpenseManager/pkg/httpjson"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
@@ -74,7 +75,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		httpjson.WriteError(w, http.StatusBadGateway, "GOOGLE_ERROR", err.Error())
+		googleerror.Write(w, err)
 		return
 	}
 	if file.Size > MaxSize {
@@ -93,7 +94,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		httpjson.WriteError(w, http.StatusBadGateway, "GOOGLE_ERROR", err.Error())
+		googleerror.Write(w, err)
 		return
 	}
 
@@ -103,7 +104,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		httpjson.WriteError(w, http.StatusBadGateway, "GOOGLE_ERROR", err.Error())
+		googleerror.Write(w, err)
 		return
 	}
 	categories := ledger.CategoryNames(ledger.ParseCategories(snap.Rows[ledger.Categories]))
