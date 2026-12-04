@@ -18,6 +18,10 @@ coverage/
 .env.*
 !.env.example
 
+# Local Connection Store: the Google Connection saved by a Reconnect on
+# localhost. It grants access to the Admin's Drive; never commit it.
+.google-connection.local.json
+
 # Go
 *.test
 *.out

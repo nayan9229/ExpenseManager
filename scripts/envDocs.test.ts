@@ -20,6 +20,7 @@ describe('environment variables', () => {
       'GOOGLE_CLIENT_ID',
       'GOOGLE_CLIENT_SECRET',
       'GOOGLE_REFRESH_TOKEN',
+      'BLOB_STORE_ID',
       'GOOGLE_DRIVE_FOLDER_ID',
       'GOOGLE_SHEET_ID',
       'GEMINI_API_KEY',
