@@ -311,8 +311,16 @@ Where the stored one lives:
   environment variable alone, as before, and no Reconnect action is offered.
 
 The Hobby plan includes 10,000 simple Blob operations a month and locks the
-store for 30 days when that is exceeded. One read per function cold start is
-far inside it for one Household, and the fallback covers a lockout.
+store for 30 days when that is exceeded. A locked store cannot be read (the
+fallback covers that) and cannot be saved to, so Reconnect fails until it
+unlocks.
+
+- **While the Google Connection works**, the store is read once per function
+  cold start, far inside the quota for one Household.
+- **While it is dead**, a function looks in the store for a Reconnect when a
+  request arrives, at most once every ten seconds: about one read per failed
+  request. A phone left open with an Expense waiting retries every five
+  minutes, which is about 290 reads a day. Reconnect within days, not weeks.
 
 ### Where Reconnect is offered
 

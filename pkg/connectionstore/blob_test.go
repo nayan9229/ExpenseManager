@@ -177,31 +177,23 @@ func storedConnection() Connection {
 
 // Without `cache=0` Vercel serves the object from its CDN, which ticket 01
 // saw hand back a replaced Google Connection for over a minute. The object
-// is read once per cold start, so every read asks for the fresh form: Load
-// as well as LoadFresh.
-func TestEveryReadOfTheBlobStoreBypassesTheCache(t *testing.T) {
-	reads := map[string]func(*blob, context.Context) (Connection, bool, error){
-		"Load":      (*blob).Load,
-		"LoadFresh": (*blob).LoadFresh,
+// is read so seldom that the cache would save nothing worth a stale Google
+// Connection, so the one read there is always bypasses it.
+func TestReadingTheBlobStoreBypassesTheCache(t *testing.T) {
+	store, fake := blobOnFake(t)
+	fake.objects["google-connection.json"] = storedObject
+
+	conn, found, err := store.Load(withCredential(t))
+
+	if err != nil || !found || conn != storedConnection() {
+		t.Errorf("Load = %+v, %v, %v, want %+v", conn, found, err, storedConnection())
 	}
-	for name, read := range reads {
-		t.Run(name, func(t *testing.T) {
-			store, fake := blobOnFake(t)
-			fake.objects["google-connection.json"] = storedObject
-
-			conn, found, err := read(store, withCredential(t))
-
-			if err != nil || !found || conn != storedConnection() {
-				t.Errorf("%s = %+v, %v, %v, want %+v", name, conn, found, err, storedConnection())
-			}
-			got := fake.only(t)
-			if got.method != http.MethodGet || got.host != testStoreHost || got.path != "/google-connection.json" || got.query != "cache=0" {
-				t.Errorf("read = %s %s%s?%s, want GET %s/google-connection.json?cache=0", got.method, got.host, got.path, got.query, testStoreHost)
-			}
-			if auth := got.header.Get("Authorization"); auth != "Bearer "+testCredential {
-				t.Errorf("Authorization = %q, want the request's credential as a bearer", auth)
-			}
-		})
+	got := fake.only(t)
+	if got.method != http.MethodGet || got.host != testStoreHost || got.path != "/google-connection.json" || got.query != "cache=0" {
+		t.Errorf("read = %s %s%s?%s, want GET %s/google-connection.json?cache=0", got.method, got.host, got.path, got.query, testStoreHost)
+	}
+	if auth := got.header.Get("Authorization"); auth != "Bearer "+testCredential {
+		t.Errorf("Authorization = %q, want the request's credential as a bearer", auth)
 	}
 }
 
@@ -212,16 +204,12 @@ func TestReadingABlobStoreNothingWasSavedToAnswersAbsent(t *testing.T) {
 	store, fake := blobOnFake(t)
 
 	conn, found, err := store.Load(withCredential(t))
-	freshConn, freshFound, freshErr := store.LoadFresh(withCredential(t))
 
 	if err != nil || found || conn != (Connection{}) {
 		t.Errorf("Load = %+v, %v, %v, want absent and no error", conn, found, err)
 	}
-	if freshErr != nil || freshFound || freshConn != (Connection{}) {
-		t.Errorf("LoadFresh = %+v, %v, %v, want absent and no error", freshConn, freshFound, freshErr)
-	}
-	if len(fake.requests) != 2 {
-		t.Errorf("the store received %d requests, want one for each read", len(fake.requests))
+	if len(fake.requests) != 1 {
+		t.Errorf("the store received %d requests, want one for the read", len(fake.requests))
 	}
 }
 
@@ -272,9 +260,9 @@ func TestSavingAgainReplacesTheStoredGoogleConnection(t *testing.T) {
 		t.Fatalf("second Save: %v", err)
 	}
 
-	conn, found, err := store.LoadFresh(withCredential(t))
+	conn, found, err := store.Load(withCredential(t))
 	if err != nil || !found || conn != second {
-		t.Errorf("LoadFresh = %+v, %v, %v, want the second one saved, %+v", conn, found, err, second)
+		t.Errorf("Load = %+v, %v, %v, want the second one saved, %+v", conn, found, err, second)
 	}
 }
 
@@ -288,10 +276,10 @@ func TestAReadTheBlobStoreRefusesIsAnErrorNotAbsent(t *testing.T) {
 			fake.objects["google-connection.json"] = storedObject
 			fake.refuseAll(status)
 
-			conn, found, err := store.LoadFresh(withCredential(t))
+			conn, found, err := store.Load(withCredential(t))
 
 			if err == nil || found || conn != (Connection{}) {
-				t.Fatalf("LoadFresh = %+v, %v, %v, want an error and nothing else", conn, found, err)
+				t.Fatalf("Load = %+v, %v, %v, want an error and nothing else", conn, found, err)
 			}
 			if !strings.Contains(err.Error(), strconv.Itoa(status)) {
 				t.Errorf("error = %q, want it to carry the status %d", err, status)
@@ -332,11 +320,10 @@ func TestWithoutACredentialNothingIsSentToTheBlobStore(t *testing.T) {
 	fake.objects["google-connection.json"] = storedObject
 
 	_, found, loadErr := store.Load(t.Context())
-	_, foundFresh, freshErr := store.LoadFresh(t.Context())
 	saveErr := store.Save(t.Context(), storedConnection())
 
-	if loadErr == nil || freshErr == nil || saveErr == nil || found || foundFresh {
-		t.Errorf("Load = %v, %v; LoadFresh = %v, %v; Save = %v; want three errors and nothing found", found, loadErr, foundFresh, freshErr, saveErr)
+	if loadErr == nil || saveErr == nil || found {
+		t.Errorf("Load = %v, %v; Save = %v; want two errors and nothing found", found, loadErr, saveErr)
 	}
 	if len(fake.requests) != 0 {
 		t.Errorf("the store received %d requests, want none: %+v", len(fake.requests), fake.requests)

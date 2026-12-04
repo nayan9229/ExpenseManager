@@ -22,7 +22,7 @@ type File struct {
 // created until the first call.
 func NewFile(path string) *File { return &File{path: path} }
 
-// Load implements Store.
+// Load implements Store. The file is read on every call.
 func (f *File) Load(context.Context) (Connection, bool, error) {
 	raw, err := os.ReadFile(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -39,10 +39,6 @@ func (f *File) Load(context.Context) (Connection, bool, error) {
 	}
 	return conn, true, nil
 }
-
-// LoadFresh implements Store. Nothing caches the file, so it answers as
-// Load does.
-func (f *File) LoadFresh(ctx context.Context) (Connection, bool, error) { return f.Load(ctx) }
 
 // Save implements Store. The Google Connection is written to a new file
 // beside the old one, which it then replaces in one step: a save that fails

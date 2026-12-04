@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nayan9229/ExpenseManager/pkg/connectionstore"
 )
@@ -32,6 +33,34 @@ type fakeGoogle struct {
 	// issues. The OAuth client renews one with under ten seconds left, so a
 	// test sets 1 to have every request ask Google again.
 	expiresIn int
+	// clock is the time the function instance reads, which only passes and
+	// takes move: no test waits.
+	clock time.Time
+	// slowness is how much time passes while Google's token endpoint
+	// answers one request.
+	slowness time.Duration
+}
+
+// now is the function instance's clock.
+func (g *fakeGoogle) now() time.Time {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.clock
+}
+
+// passes lets d go by before the next request arrives.
+func (g *fakeGoogle) passes(d time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.clock = g.clock.Add(d)
+}
+
+// takes makes Google's token endpoint take d to answer each request from
+// now on.
+func (g *fakeGoogle) takes(d time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.slowness = d
 }
 
 // coldStart makes the next request the first a function instance sees: it
@@ -39,7 +68,7 @@ type fakeGoogle struct {
 // Connection it loaded and its access tokens).
 func coldStart() {
 	held.Lock()
-	held.loaded, held.refreshToken = false, ""
+	held.loaded, held.readAt, held.refreshToken = false, time.Time{}, ""
 	held.Unlock()
 	tokenSources.Lock()
 	tokenSources.byToken = nil
@@ -52,7 +81,7 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 	t.Helper()
 	coldStart()
 	t.Cleanup(coldStart)
-	g := &fakeGoogle{expiresIn: 3599}
+	g := &fakeGoogle{expiresIn: 3599, clock: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}
 	g.token = func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprintf(w, `{"access_token":"ya29.fresh","token_type":"Bearer","expires_in":%d}`, g.expiresIn)
@@ -63,6 +92,7 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 			g.mu.Lock()
 			presented := r.PostForm.Get("refresh_token")
 			g.refreshTokens = append(g.refreshTokens, presented)
+			g.clock = g.clock.Add(g.slowness)
 			dead := slices.Contains(g.dead, presented)
 			g.mu.Unlock()
 			if dead {
@@ -102,7 +132,7 @@ func (g *fakeGoogle) request(ctx context.Context, refreshToken string, store con
 		RefreshToken:  refreshToken,
 		DriveFolderID: "folder-123",
 	}, store)
-	resolver.tokenURL = g.URL + "/token"
+	resolver.tokenURL, resolver.now = g.URL+"/token", g.now
 	return resolver
 }
 

@@ -61,19 +61,15 @@ func newBlob(storeID string) *blob {
 	}
 }
 
-// Load implements Store. It is a fresh read like LoadFresh: Vercel's cached
-// read lagged an overwrite by over a minute in ticket 01, and the object is
-// read once per cold start, so the cache would save nothing worth a stale
+// Load implements Store: one GET of the object, past Vercel's CDN. The
+// cached read lagged an overwrite by over a minute in ticket 01, and the
+// resolver reads so seldom that the cache would save nothing worth a stale
 // Google Connection.
-func (b *blob) Load(ctx context.Context) (Connection, bool, error) { return b.read(ctx) }
-
-// LoadFresh implements Store.
-func (b *blob) LoadFresh(ctx context.Context) (Connection, bool, error) { return b.read(ctx) }
-
-// read is one GET of the object. 404 is the absent answer; any other
-// status that is not 200 means the store could not be read (ticket 01: a
-// credential Vercel does not accept is 403, distinct from 404).
-func (b *blob) read(ctx context.Context) (Connection, bool, error) {
+//
+// 404 is the absent answer; any other status that is not 200 means the
+// store could not be read (ticket 01: a credential Vercel does not accept
+// is 403, distinct from 404).
+func (b *blob) Load(ctx context.Context) (Connection, bool, error) {
 	status, object, err := b.send(ctx, b.readTimeout, http.MethodGet, b.readURL(), nil, nil)
 	if err != nil {
 		return Connection{}, false, fmt.Errorf("connectionstore: read the Blob store: %w", err)

@@ -11,13 +11,13 @@ type Memory struct {
 	mu     sync.Mutex
 	conn   Connection
 	stored bool
-	// LoadErr, when set, is returned by Load and LoadFresh: a store that
-	// cannot be read.
+	// LoadErr, when set, is returned by Load: a store that cannot be read.
 	LoadErr error
 	// SaveErr, when set, is returned by Save, which then stores nothing.
 	SaveErr error
-	// Loads and FreshLoads count the calls to Load and to LoadFresh.
-	Loads, FreshLoads int
+	// Loads counts the calls to Load, the failed ones included: each is one
+	// read of the store.
+	Loads int
 	// Credentials records what CredentialFrom answered for the context of
 	// every call, in order ("" for a call that carried none).
 	Credentials []string
@@ -31,18 +31,6 @@ func (m *Memory) Load(ctx context.Context) (Connection, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.Loads++
-	return m.load(ctx)
-}
-
-// LoadFresh implements Store. Memory has no cache, so it answers as Load does.
-func (m *Memory) LoadFresh(ctx context.Context) (Connection, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.FreshLoads++
-	return m.load(ctx)
-}
-
-func (m *Memory) load(ctx context.Context) (Connection, bool, error) {
 	m.Credentials = append(m.Credentials, CredentialFrom(ctx))
 	if m.LoadErr != nil {
 		return Connection{}, false, m.LoadErr

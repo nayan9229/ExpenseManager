@@ -28,7 +28,7 @@ func TestAStoreNobodyHasSavedToAnswersAbsentWithoutAnError(t *testing.T) {
 	}
 }
 
-func TestAStoreThatCannotBeReadSaysSoOnBothLoads(t *testing.T) {
+func TestAStoreThatCannotBeReadSaysSo(t *testing.T) {
 	memory := connectionstore.NewMemory()
 	ctx := context.Background()
 	if err := memory.Save(ctx, reconnected()); err != nil {
@@ -40,9 +40,6 @@ func TestAStoreThatCannotBeReadSaysSoOnBothLoads(t *testing.T) {
 
 	if _, found, err := store.Load(ctx); !errors.Is(err, outage) || found {
 		t.Errorf("Load: found = %v err = %v, want the read failure and nothing found", found, err)
-	}
-	if _, found, err := store.LoadFresh(ctx); !errors.Is(err, outage) || found {
-		t.Errorf("LoadFresh: found = %v err = %v, want the read failure and nothing found", found, err)
 	}
 }
 
@@ -67,18 +64,20 @@ func TestASaveThatFailsLeavesThePreviousGoogleConnectionInPlace(t *testing.T) {
 	}
 }
 
-// The resolver's rules are about when the store is read (once per instance,
-// then fresh on a rejection), so the fake has to be able to say.
-func TestMemoryCountsPlainAndFreshLoadsApart(t *testing.T) {
+// Every read of the real store spends one of the plan's monthly operations,
+// and the resolver's rules are about how few it makes, so the fake has to be
+// able to say how often it was read. A read that fails was still made.
+func TestMemoryCountsEveryRead(t *testing.T) {
 	memory := connectionstore.NewMemory()
 	ctx := context.Background()
 
 	_, _, _ = memory.Load(ctx)
 	_, _, _ = memory.Load(ctx)
-	_, _, _ = memory.LoadFresh(ctx)
+	memory.LoadErr = errors.New("blob: 503 store unavailable")
+	_, _, _ = memory.Load(ctx)
 
-	if memory.Loads != 2 || memory.FreshLoads != 1 {
-		t.Errorf("Loads = %d FreshLoads = %d, want 2 and 1", memory.Loads, memory.FreshLoads)
+	if memory.Loads != 3 {
+		t.Errorf("Loads = %d, want 3", memory.Loads)
 	}
 }
 
@@ -89,7 +88,7 @@ func TestMemoryRecordsTheCredentialEachCallCarried(t *testing.T) {
 	ctx := context.Background()
 
 	_, _, _ = memory.Load(connectionstore.WithCredential(ctx, "oidc-1"))
-	_, _, _ = memory.LoadFresh(connectionstore.WithCredential(ctx, "oidc-2"))
+	_, _, _ = memory.Load(connectionstore.WithCredential(ctx, "oidc-2"))
 	_ = memory.Save(ctx, reconnected())
 
 	if want := []string{"oidc-1", "oidc-2", ""}; !slices.Equal(memory.Credentials, want) {
@@ -108,9 +107,5 @@ func TestASavedGoogleConnectionIsWhatLoadReturns(t *testing.T) {
 	got, found, err := store.Load(ctx)
 	if err != nil || !found || got != reconnected() {
 		t.Fatalf("Load = %+v found = %v err = %v, want the saved Google Connection", got, found, err)
-	}
-	fresh, found, err := store.LoadFresh(ctx)
-	if err != nil || !found || fresh != reconnected() {
-		t.Fatalf("LoadFresh = %+v found = %v err = %v, want the saved Google Connection", fresh, found, err)
 	}
 }

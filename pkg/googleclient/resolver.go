@@ -7,6 +7,7 @@ import (
 	"log"
 	"slices"
 	"sync"
+	"time"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -42,6 +43,8 @@ type Resolver struct {
 	store connectionstore.Store
 	// tokenURL is Google's token endpoint; tests point it at a stand-in.
 	tokenURL string
+	// now is the clock; tests move it by hand.
+	now func() time.Time
 }
 
 // NewResolver returns the resolver for one request: ctx is that request's
@@ -49,55 +52,58 @@ type Resolver struct {
 // (nil for none). It is built for every request and is cheap: the access
 // tokens it mints are kept per function instance.
 func NewResolver(ctx context.Context, cfg Config, store connectionstore.Store) *Resolver {
-	return &Resolver{ctx: ctx, cfg: cfg, store: store, tokenURL: google.Endpoint.TokenURL}
+	return &Resolver{ctx: ctx, cfg: cfg, store: store, tokenURL: google.Endpoint.TokenURL, now: time.Now}
 }
 
 // Token implements oauth2.TokenSource. It offers Google the candidates in
 // this order and answers with the first access token Google issues:
 //
 //  1. The stored Google Connection the instance holds. The first request to
-//     reach a function instance loads it; later requests do not read the
-//     store.
-//  2. If Google rejects that one: the stored Google Connection loaded again,
-//     fresh. This is how an instance that was already warm picks up a
-//     Reconnect another instance handled. A rejected one is then dropped, so
-//     the instance does not ask Google or the store about it on every
-//     request.
+//     reach a function instance reads the Connection Store; later requests
+//     are answered from memory.
+//  2. If Google rejects that one: the stored Google Connection read again.
+//     This is how an instance that was already warm picks up a Reconnect
+//     another instance handled. A rejected one is dropped, so the instance
+//     does not ask Google about it on every request.
 //  3. GOOGLE_REFRESH_TOKEN.
-//  4. If Google rejects that too and the store has not been read during this
-//     call: the stored Google Connection loaded fresh. Without this, an
-//     instance that found the store empty would never see the first
-//     Reconnect.
+//  4. If Google rejects that too: the stored Google Connection read again.
+//     Without this, an instance that found the store empty would never see
+//     the first Reconnect.
+//
+// Every read of the store spends one of its plan's monthly operations, and
+// a store that runs out is locked for 30 days, which would also stop a
+// Reconnect from being saved. So the reads in 2 and 4 are rationed: one
+// call never reads the store twice, and an instance never reads it within
+// storeReadInterval of its last read, however many requests arrive. A
+// healthy instance reads it once, on its first request.
 //
 // Only a rejection (`invalid_grant`) moves on to the next candidate; any
 // other failure is returned as it is, with no fallback and no further read.
 // When Google has rejected every candidate the error is ErrDisconnected.
 func (r *Resolver) Token() (*oauth2.Token, error) {
 	w := walk{resolver: r}
-	stored := r.stored()
-	if stored != "" && w.settles(stored) {
-		return w.token, w.err
-	}
-	reread := stored != ""
-	if reread {
-		fresh := r.read(r.store.LoadFresh)
-		if fresh != "" && w.settles(fresh) {
-			keep(fresh)
+	if stored := w.stored(); stored != "" {
+		if w.settles(stored) {
 			return w.token, w.err
 		}
-		keep("")
+		if newer := w.storedNow(); newer != "" && w.settles(newer) {
+			return w.token, w.err
+		}
 	}
 	if w.settles(r.cfg.RefreshToken) {
 		return w.token, w.err
 	}
-	if !reread && r.store != nil {
-		if fresh := r.read(r.store.LoadFresh); fresh != "" && w.settles(fresh) {
-			keep(fresh)
-			return w.token, w.err
-		}
+	if newer := w.storedNow(); newer != "" && w.settles(newer) {
+		return w.token, w.err
 	}
 	return nil, fmt.Errorf("%w: %w", ErrDisconnected, w.err)
 }
+
+// storeReadInterval is the least time between two reads of the Connection
+// Store by one function instance. It bounds what a dead Google Connection
+// costs (every request then fails, and phones keep retrying) and is how
+// long a warm instance can take to notice a Reconnect made elsewhere.
+const storeReadInterval = 10 * time.Second
 
 // walk is one Token call on its way through the candidate Google
 // Connections.
@@ -105,6 +111,8 @@ type walk struct {
 	resolver *Resolver
 	// refused are the refresh tokens Google has rejected during this call.
 	refused []string
+	// readStore says this call has read the Connection Store.
+	readStore bool
 	// token and err are Google's answer to the last one offered.
 	token *oauth2.Token
 	err   error
@@ -112,7 +120,8 @@ type walk struct {
 
 // settles offers Google refreshToken and reports whether that ends the walk:
 // with an access token, or with a failure that is not a rejection. One that
-// Google has already rejected during this call is not offered again.
+// Google has already rejected during this call is not offered again, and the
+// instance stops holding one Google rejects.
 func (w *walk) settles(refreshToken string) bool {
 	if slices.Contains(w.refused, refreshToken) {
 		return false
@@ -120,18 +129,21 @@ func (w *walk) settles(refreshToken string) bool {
 	w.token, w.err = w.resolver.refreshing(refreshToken).Token()
 	if rejected(w.err) {
 		w.refused = append(w.refused, refreshToken)
+		drop(refreshToken)
 		return false
 	}
 	return true
 }
 
 // held is the stored Google Connection as this function instance knows it.
-// A resolver is built for every request, so what must be read only once per
-// instance is kept here, as the access tokens are (tokenSources).
+// A resolver is built for every request, so what must outlive one is kept
+// here, as the access tokens are (tokenSources).
 var held struct {
 	sync.Mutex
-	// loaded says the Connection Store has been read.
+	// loaded says the Connection Store has been read, and readAt when it
+	// last was.
 	loaded bool
+	readAt time.Time
 	// refreshToken is the stored Google Connection's, "" when the instance
 	// holds none: nothing was stored, the store could not be read, or Google
 	// rejected the one it held.
@@ -141,43 +153,71 @@ var held struct {
 // stored returns the refresh token of the stored Google Connection the
 // instance holds, "" for none. The first request to reach the instance
 // reads the Connection Store; later ones are answered from memory.
-func (r *Resolver) stored() string {
-	if r.store == nil {
+func (w *walk) stored() string {
+	if w.resolver.store == nil {
 		return ""
 	}
 	held.Lock()
 	defer held.Unlock()
 	if !held.loaded {
-		held.refreshToken, held.loaded = r.read(r.store.Load), true
+		w.read()
 	}
 	return held.refreshToken
 }
 
-// keep makes refreshToken the stored Google Connection the instance holds;
-// "" makes it hold none.
-func keep(refreshToken string) {
+// storedNow returns the refresh token of the stored Google Connection after
+// Google has rejected what the instance had, "" when there is none left to
+// offer. The Connection Store is read again for it, unless this call has
+// read it already or the instance has within storeReadInterval; then the
+// answer is whatever the instance holds, which another request may have
+// just read.
+func (w *walk) storedNow() string {
+	r := w.resolver
+	if r.store == nil {
+		return ""
+	}
 	held.Lock()
 	defer held.Unlock()
-	held.refreshToken = refreshToken
+	if !w.readStore && r.now().Sub(held.readAt) >= storeReadInterval {
+		w.read()
+	}
+	if slices.Contains(w.refused, held.refreshToken) {
+		// The store still holds the one Google has just rejected.
+		held.refreshToken = ""
+	}
+	return held.refreshToken
 }
 
-// read asks the Connection Store, through its Load or LoadFresh, for the
-// refresh token of the stored Google Connection; "" when there is none. It
-// reads with the request's context, which carries the store's credential. A
-// store that cannot be read is logged and answers as an empty one would: a
-// storage outage or an exceeded quota never fails a request by itself.
-func (r *Resolver) read(load func(context.Context) (connectionstore.Connection, bool, error)) string {
-	conn, found, err := load(r.ctx)
+// read reads the Connection Store into held, whose lock the caller holds:
+// the instance then holds the stored Google Connection's refresh token, or
+// none. It reads with the request's context, which carries the store's
+// credential. A store that cannot be read is logged and counts as an empty
+// one: a storage outage or an exceeded quota never fails a request by
+// itself.
+func (w *walk) read() {
+	r := w.resolver
+	w.readStore = true
+	held.loaded, held.readAt, held.refreshToken = true, r.now(), ""
+	conn, found, err := r.store.Load(r.ctx)
 	if err != nil {
 		// The store's own error and nothing else: no refresh token and no
 		// credential may reach a log.
 		log.Printf("googleclient: the Connection Store could not be read, continuing without it: %v", err)
-		return ""
+		return
 	}
-	if !found {
-		return ""
+	if found {
+		held.refreshToken = conn.RefreshToken
 	}
-	return conn.RefreshToken
+}
+
+// drop makes the instance stop holding refreshToken as its stored Google
+// Connection, if that is the one it holds.
+func drop(refreshToken string) {
+	held.Lock()
+	defer held.Unlock()
+	if held.refreshToken == refreshToken {
+		held.refreshToken = ""
+	}
 }
 
 // rejected reports whether err is Google's token endpoint refusing a refresh
