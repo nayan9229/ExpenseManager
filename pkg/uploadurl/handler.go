@@ -17,6 +17,7 @@ import (
 
 	"github.com/nayan9229/ExpenseManager/pkg/deps"
 	"github.com/nayan9229/ExpenseManager/pkg/endpoint"
+	"github.com/nayan9229/ExpenseManager/pkg/googleerror"
 	"github.com/nayan9229/ExpenseManager/pkg/httpjson"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
@@ -109,14 +110,14 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	month, err := receiptstore.EnsureMonthFolder(ctx, s.Store, s.FolderID, date)
 	if err != nil {
-		httpjson.WriteError(w, http.StatusBadGateway, "GOOGLE_ERROR", err.Error())
+		googleerror.Write(w, err)
 		return
 	}
 	uri, err := s.Store.OpenUpload(ctx, receiptstore.Upload{
 		FolderID: month.ID, Name: req.Name, MIMEType: req.MIMEType, Size: req.Size, Origin: origin(r),
 	})
 	if err != nil {
-		httpjson.WriteError(w, http.StatusBadGateway, "GOOGLE_ERROR", err.Error())
+		googleerror.Write(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
