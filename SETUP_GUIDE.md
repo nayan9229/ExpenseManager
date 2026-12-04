@@ -130,7 +130,7 @@ This guide walks through connecting your **Expense Manager** Google Drive folder
 
 Follow [README.md, "Deploy to Vercel"](README.md#deploy-to-vercel). In short: `vercel link --yes --project family-expenses`, add **every** variable of [README.md, "Environment variables"](README.md#environment-variables) (`FAMILY_ACCESS_CODE`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_DRIVE_FOLDER_ID`, `GOOGLE_SHEET_ID` if used, `GEMINI_API_KEY`, `GEMINI_MODEL`; not `BLOB_STORE_ID`, which Vercel sets) to **both Production and Preview**, create the store for the Google Connection (below), then `vercel deploy --prod`. A variable added after a deploy needs a new deploy.
 
-**The store for the Google Connection.** A Reconnect saves the new Google Connection in a private Vercel Blob store connected to the project. Create and connect it once, from the linked project folder, with Vercel CLI 68.6.0 or newer (`npx vercel@latest` in place of `vercel` works):
+**The store for the Google Connection.** A Reconnect saves the new Google Connection in a private Vercel Blob store connected to the project. Create and connect it once, from the linked project folder, with Vercel CLI 68.6.0 or newer (`npx vercel@68.6.0` in place of `vercel` works; that is the version these commands were confirmed on, and the one the wizard fetches when the installed CLI is older):
 
 ```sh
 vercel storage status    # a google-connection row already? Then skip the next two lines.

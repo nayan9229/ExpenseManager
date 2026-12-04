@@ -154,7 +154,9 @@ a `builds` section.
 4. Create the private Blob store for the Google Connection and connect it to
    the project for Production and Preview. The wizard does it, and leaves a
    store that is already connected alone. By hand, with Vercel CLI 68.6.0 or
-   newer (`npx vercel@latest` in place of `vercel` works):
+   newer (`npx vercel@68.6.0` in place of `vercel` works; that is the version
+   these commands were confirmed on, and the one the wizard fetches when the
+   installed CLI is older):
 
    ```sh
    vercel storage status   # a google-connection row already? skip the next two lines

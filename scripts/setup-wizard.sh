@@ -265,26 +265,31 @@ stop_wizard() {
   exit 1
 }
 
-# The Vercel CLI used for `vercel storage` (stage 14). Those commands were
-# proven on CLI 68.6.0, so pick_storage_cli swaps an older installed CLI for
-# `npx vercel@latest`, which acts as the same Vercel account.
+# The Vercel CLI used for `vercel storage` (stage 14). STORAGE_CLI_VERSION is
+# the one version those commands were confirmed on. An installed CLI at least
+# that new is used as it is; an older one is swapped for exactly that version,
+# fetched with npx. It is pinned on purpose: whatever npx fetches runs as the
+# Admin's Vercel account, so it must never be "whatever is latest today".
+# Change the version here, and only after confirming the commands on it.
 STORAGE_CLI=(vercel)
-STORAGE_CLI_MIN="68.6.0"
+STORAGE_CLI_VERSION="68.6.0"
 
 # pick_storage_cli sets STORAGE_CLI. Fails when the installed CLI is older than
-# STORAGE_CLI_MIN and there is no npx to fetch a newer one with.
+# STORAGE_CLI_VERSION and there is no npx to fetch that version with.
 pick_storage_cli() {
-  local have major minor rest
+  local have major minor rest need_major need_minor
   have=$(vercel --version 2>/dev/null | tail -n1) || have=""
   major="${have%%.*}"; rest="${have#*.}"; minor="${rest%%.*}"
+  need_major="${STORAGE_CLI_VERSION%%.*}"; rest="${STORAGE_CLI_VERSION#*.}"; need_minor="${rest%%.*}"
   if [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] \
-     && (( major > 68 || (major == 68 && minor >= 6) )); then
+     && (( major > need_major || (major == need_major && minor >= need_minor) )); then
     STORAGE_CLI=(vercel)
     return 0
   fi
   command -v npx >/dev/null 2>&1 || return 1
-  STORAGE_CLI=(npx --yes vercel@latest)
-  note "Installed Vercel CLI '${have:-unknown}' is older than $STORAGE_CLI_MIN: this stage uses 'npx vercel@latest' (same Vercel account)."
+  STORAGE_CLI=(npx --yes "vercel@$STORAGE_CLI_VERSION")
+  note "Installed Vercel CLI '${have:-unknown}' is older than $STORAGE_CLI_VERSION, so this stage fetches Vercel CLI $STORAGE_CLI_VERSION"
+  note "with npx ('npx vercel@$STORAGE_CLI_VERSION') and runs that one, as the same Vercel account."
 }
 
 # run_storage ARGS... runs `vercel storage ARGS...` in the linked project.
@@ -592,8 +597,8 @@ if (( ! VERCEL_READY )); then
   say "Vercel is not ready (see the previous stage), so the store was not looked at."
   SKIPPED+=("$STORE_BY_HAND")
 elif ! pick_storage_cli; then
-  warn "The installed Vercel CLI is older than $STORAGE_CLI_MIN and there is no npx, so the store was not looked at."
-  note "Upgrade it (npm i -g vercel@latest) and re-run this wizard."
+  warn "The installed Vercel CLI is older than $STORAGE_CLI_VERSION and there is no npx, so the store was not looked at."
+  note "Upgrade it (npm i -g vercel@$STORAGE_CLI_VERSION, or newer) and re-run this wizard."
   SKIPPED+=("$STORE_BY_HAND")
 else
   STORE="$BLOB_STORE_NAME"; STORE_PLAN=""; STORE_ROW=""; STORE_RC=0
