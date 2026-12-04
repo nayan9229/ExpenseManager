@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"golang.org/x/oauth2"
 	"google.golang.org/api/drive/v3"
@@ -24,6 +25,11 @@ type Services struct {
 // would be narrower but cannot write into a folder the app did not create
 // (https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
 var scopes = []string{drive.DriveScope, sheets.SpreadsheetsScope}
+
+// Scopes are the Google scopes every Google Connection is granted with: the
+// ones first-time setup mints GOOGLE_REFRESH_TOKEN with, and so the ones a
+// Reconnect asks Google for again.
+func Scopes() []string { return slices.Clone(scopes) }
 
 // NewServices builds Drive and Sheets services that authenticate with the
 // Google Connection resolver resolves. No network call happens until the
