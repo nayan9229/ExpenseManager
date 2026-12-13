@@ -2,6 +2,7 @@ import {
   Camera,
   CalendarClock,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -46,6 +47,7 @@ import {
   type Bar,
   type BurnRates,
   type DueRule,
+  type PayeeTotal,
 } from '../lib/adminMode'
 import {
   ADMIN_DISCONNECTED,
@@ -72,6 +74,9 @@ type Props = {
   onMonth: (month: Month) => void
   filter: string | null
   onFilter: (memberId: string | null) => void
+  /** The Payee whose Expenses are listed, by `payeeKey` (Whole Book only); App keeps it with the month and filter. */
+  openPayee: string | null
+  onOpenPayee: (key: string | null) => void
   justSaved: Expense | null
   justDeleted: Expense | null
   /** Opens Quick Expense, prefilled when it comes from a due Recurring Rule. */
@@ -120,7 +125,7 @@ export function AdminMode(props: Props) {
   }, [unpaired, onUnpaired])
 
   const recurringRules = data?.recurringRules ?? model.recurringRules
-  const { burn, monthExpenses: shown, due } = adminView({ kind, expenses: data?.expenses ?? [], categories, recurringRules, month, filter })
+  const { burn, monthExpenses: shown, due, payees } = adminView({ kind, expenses: data?.expenses ?? [], categories, recurringRules, month, filter })
   // Every pending Reimbursement, however old; until that list arrives, the
   // ones in the windows already loaded.
   const owed = pendingModel.data?.expenses ?? mergeExpenses(model.expenses, data?.expenses ?? [])
@@ -215,6 +220,19 @@ export function AdminMode(props: Props) {
         <div aria-busy={loadingMonth} className={'flex flex-col gap-8 ' + (loadingMonth ? 'opacity-60' : '')}>
           <BurnRatePanel burn={burn} words={words} />
           <BreakdownPanel burn={burn} words={words} />
+          {payees && (
+            <PayeeTotals
+              payees={payees}
+              who={filterName}
+              words={words}
+              open={props.openPayee}
+              onOpen={props.onOpenPayee}
+              members={members}
+              categories={categories}
+              today={today}
+              onEdit={props.onEdit}
+            />
+          )}
           {due && (
             <DuePanel
               due={due}
@@ -781,24 +799,119 @@ function MonthExpenses({
       {expenses.length === 0 ? (
         <p className="rounded-2xl bg-sand p-4 text-lg">{words.noExpensesInMonth}</p>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {expenses.map((e) => (
-            <li key={e.id}>
-              <button
-                type="button"
-                onClick={() => onEdit(e)}
-                aria-label={`Edit ${formatRupees(e.amount)} for ${e.category}, ${dayLabel(e.expenseDate, today)}`}
-                className={
-                  'flex min-h-touch w-full items-center gap-3 rounded-2xl bg-sand p-4 text-left ' +
-                  'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform'
-                }
-              >
-                <ExpenseSummary expense={e} members={members} categories={categories} today={today} onSand />
-                <Pencil aria-hidden="true" className="size-7 shrink-0" />
-              </button>
-            </li>
-          ))}
-        </ul>
+        <ExpenseList expenses={expenses} members={members} categories={categories} today={today} onEdit={onEdit} />
+      )}
+    </section>
+  )
+}
+
+/** Admin Mode's list of Expenses: each one opens the edit screen. */
+function ExpenseList({
+  expenses,
+  members,
+  categories,
+  today,
+  onEdit,
+  id,
+}: {
+  expenses: Expense[]
+  members: Member[]
+  categories: Category[]
+  today: string
+  onEdit: (expense: Expense) => void
+  id?: string
+}) {
+  return (
+    <ul id={id} className="flex flex-col gap-3">
+      {expenses.map((e) => (
+        <li key={e.id}>
+          <button
+            type="button"
+            onClick={() => onEdit(e)}
+            aria-label={`Edit ${formatRupees(e.amount)} for ${e.category}, ${dayLabel(e.expenseDate, today)}`}
+            className={
+              'flex min-h-touch w-full items-center gap-3 rounded-2xl bg-sand p-4 text-left ' +
+              'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform'
+            }
+          >
+            <ExpenseSummary expense={e} members={members} categories={categories} today={today} onSand />
+            <Pencil aria-hidden="true" className="size-7 shrink-0" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * What each Payee has been paid so far, largest first (spec user stories 63
+ * to 66), narrowed by the Member filter. Whole Book only. Tapping a Payee
+ * lists its Expenses, newest first, each opening as in the month's list.
+ */
+function PayeeTotals({
+  payees,
+  who,
+  words,
+  open,
+  onOpen,
+  members,
+  categories,
+  today,
+  onEdit,
+}: {
+  payees: PayeeTotal[]
+  who: string | null
+  words: AdminWords
+  open: string | null
+  onOpen: (key: string | null) => void
+  members: Member[]
+  categories: Category[]
+  today: string
+  onEdit: (expense: Expense) => void
+}) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-xl font-bold">{who ? `Paid by ${who}, to each Payee` : 'Paid to each Payee'}</h2>
+      {payees.length === 0 ? (
+        <p className="rounded-2xl bg-sand p-4 text-lg">{words.nothingSpent}</p>
+      ) : (
+        <>
+          <p className="text-lg">Everything so far, largest first. Tap one to see its Expenses.</p>
+          <ul className="flex flex-col gap-3">
+            {payees.map((p, i) => {
+              const expanded = open === p.key
+              const listId = `payee-expenses-${i}`
+              return (
+                <li key={p.key} className="flex flex-col gap-3">
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    aria-controls={expanded ? listId : undefined}
+                    onClick={() => onOpen(expanded ? null : p.key)}
+                    className={
+                      'flex min-h-touch w-full items-center gap-3 rounded-2xl bg-sand p-4 text-left ' +
+                      'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform'
+                    }
+                  >
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className={'break-words text-lg font-semibold' + (p.key === '' ? ' italic' : '')}>{p.name}</span>
+                      <span className="text-base">
+                        {p.count} {p.count === 1 ? 'Expense' : 'Expenses'}
+                      </span>
+                    </span>
+                    <span className="text-lg font-bold tabular-nums">{formatRupees(p.total)}</span>
+                    <ChevronDown aria-hidden="true" className={'size-7 shrink-0 transition-transform ' + (expanded ? 'rotate-180' : '')} />
+                  </button>
+                  {expanded && (
+                    <div className="border-l-4 border-sand pl-3">
+                      <ExpenseList id={listId} expenses={p.expenses} members={members} categories={categories} today={today} onEdit={onEdit} />
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </>
       )}
     </section>
   )
