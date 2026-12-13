@@ -93,7 +93,7 @@ describe('heldPayees: the Payees on the Expenses the device holds for a Book', (
   test("never another Book's Payees, even a Book whose ID starts the same", () => {
     const windows = [
       kept(FAMILY_BOOK, [expense({ payee: 'Apollo Pharmacy', expenseDate: '2026-12-12' })]),
-      kept(`${HOME_BUILD}2`, [expense({ payee: 'Shop Supplier', expenseDate: '2026-12-12' })]),
+      kept(`${HOME_BUILD}2`, [expense({ payee: 'Kapoor Traders', expenseDate: '2026-12-12' })]),
       whole('1OtherWholeBook', [expense({ payee: 'Verma Tiles', expenseDate: '2026-12-12' })]),
       kept(HOME_BUILD, [expense({ payee: 'Sharma Steel', expenseDate: '2026-12-01' })]),
     ]
@@ -118,7 +118,7 @@ describe('heldPayees: the Payees on the Expenses the device holds for a Book', (
   test('soft-deleted Expenses are left out', () => {
     const windows = [
       kept(HOME_BUILD, [
-        expense({ payee: 'Wrong Supplier', status: 'deleted', expenseDate: '2026-12-12' }),
+        expense({ payee: 'Mehra Bricks', status: 'deleted', expenseDate: '2026-12-12' }),
         expense({ payee: 'SHARMA STEEL', status: 'deleted', expenseDate: '2026-12-11' }),
         expense({ payee: 'Sharma Steel', expenseDate: '2026-12-01' }),
       ]),

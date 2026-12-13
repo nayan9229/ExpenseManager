@@ -46,7 +46,7 @@ func (s Service) attachReceipt(w http.ResponseWriter, r *http.Request, req Creat
 	}
 
 	expense.FileHash = hash
-	if !req.Force && writeDuplicate(w, rows, *expense) {
+	if !req.Force && s.writeDuplicate(w, rows, *expense) {
 		return false
 	}
 
@@ -115,7 +115,7 @@ func receiptNumberKey(s string) string {
 
 // writeDuplicate answers 409 DUPLICATE_RECEIPT and reports true when
 // duplicateOf finds one.
-func writeDuplicate(w http.ResponseWriter, rows [][]string, e ledger.Expense) bool {
+func (s Service) writeDuplicate(w http.ResponseWriter, rows [][]string, e ledger.Expense) bool {
 	dup, ok := duplicateOf(rows, e)
 	if !ok {
 		return false
@@ -123,7 +123,7 @@ func writeDuplicate(w http.ResponseWriter, rows [][]string, e ledger.Expense) bo
 	httpjson.Write(w, http.StatusConflict, DuplicateReceipt{
 		Code:    "DUPLICATE_RECEIPT",
 		Message: fmt.Sprintf("This receipt was already added on %s for ₹%s", dup.ExpenseDate, amountText(dup.Amount)),
-		Expense: viewOf(dup),
+		Expense: s.view(dup),
 	})
 	return true
 }

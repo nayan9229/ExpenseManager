@@ -130,6 +130,10 @@ func (api *fakeSheetsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPut {
 				_, cellRef, _ := strings.Cut(ref, "!")
 				n, _ := strconv.Atoi(strings.TrimPrefix(cellRef, "A"))
+				// Only the cells sent are written.
+				if kept := api.tabs[tab][n-1]; len(stored) < len(kept) {
+					stored = append(stored, kept[len(stored):]...)
+				}
 				api.tabs[tab][n-1] = stored
 			} else {
 				api.tabs[tab] = append(api.tabs[tab], stored)
@@ -327,5 +331,28 @@ func TestAPayeeIsAlwaysStoredAsText(t *testing.T) {
 		if got.Payee != payees[i] {
 			t.Errorf("Payee %d read back as %q, want %q", i, got.Payee, payees[i])
 		}
+	}
+}
+
+// A row written shorter than the tab touches only its own cells: a Monthly
+// Book's edit leaves out the Payee column, so whatever the Admin typed there
+// by hand stays exactly as it was.
+func TestAnUpdateShorterThanTheTabLeavesTheCellsAfterIt(t *testing.T) {
+	api, ledger := newFakeSheetsAPI(t)
+	ctx := context.Background()
+	e := sampleExpense()
+	api.tabs[string(Expenses)] = append(api.tabs[string(Expenses)], append(toAny(e.Row()[:17]), "  Dr. Mehta  Clinic "))
+
+	e.MerchantNote = "tablets"
+	if err := ledger.Update(ctx, Expenses, 0, e.Row()[:17]); err != nil {
+		t.Fatal(err)
+	}
+
+	row := api.tabs[string(Expenses)][1]
+	if row[9] != "tablets" {
+		t.Errorf("note cell = %#v, want tablets", row[9])
+	}
+	if len(row) != 18 || row[17] != "  Dr. Mehta  Clinic " {
+		t.Errorf("row = %#v, want the Payee cell as typed", row)
 	}
 }

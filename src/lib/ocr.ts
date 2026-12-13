@@ -5,10 +5,11 @@
  * parent sees and confirms the form. Fields the model was unsure of, or
  * could not fill, are highlighted.
  */
-import { ApiError, MAX_PAYEE, MAX_RECEIPT_NUMBER, normalisePayee, normaliseReceiptNumber, readJson, type BookKind, type Category, type PaymentMethod } from './api'
+import { ApiError, MAX_RECEIPT_NUMBER, normaliseReceiptNumber, readJson, type BookKind, type Category, type PaymentMethod } from './api'
 import { currentBook, withBook, type BookId } from './book'
 import { addDays } from './istDate'
 import { MAX_AMOUNT } from './keypad'
+import { fitPayee, payeeKey } from './payee'
 import type { ExpenseDraft } from './quickExpense'
 
 /** What the `ocr` function answers; null where the Receipt did not show it. */
@@ -53,7 +54,8 @@ export async function readReceipt(fileId: string, fetchImpl: typeof fetch = fetc
   return readJson<OcrResult>(res)
 }
 
-const sameName = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase()
+/** Names that differ only in capitals or spacing are one, as Payees are (payeeKey). */
+const sameName = (a: string, b: string) => payeeKey(a) === payeeKey(b)
 
 /**
  * The form's starting values from an OCR answer, over `base` (the blank
@@ -101,8 +103,7 @@ export function prefillFromOcr(
   const merchant = result.merchant?.trim() ?? ''
   const items = result.lineItemSummary.trim()
   if (kind === 'whole') {
-    // Cut in characters (code points), as the server counts them, then tidied again in case the cut left a space.
-    const payee = normalisePayee([...(normalisePayee(merchant) ?? '')].slice(0, MAX_PAYEE).join(''))
+    const { payee } = fitPayee(merchant)
     if (payee) draft.payee = payee
     if (items) draft.note = items.slice(0, NOTE_MAX)
     if (!payee || unsure(result.confidence.merchant)) highlight.payee = true

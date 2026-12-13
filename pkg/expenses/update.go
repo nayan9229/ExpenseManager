@@ -117,11 +117,18 @@ func (s Service) update(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, http.StatusUnprocessableEntity, verr.Code, verr.Message)
 		return
 	}
-	if err := s.Ledger.Update(r.Context(), ledger.Expenses, index, expense.Row()); err != nil {
+	row := expense.Row()
+	if !s.keepsPayee() {
+		// Column R is left out of the write: a Payee the Admin typed by
+		// hand stays exactly as typed (read back trimmed and unformatted, it
+		// could not be written back unchanged).
+		row = row[:expenseColumn("Payee")]
+	}
+	if err := s.Ledger.Update(r.Context(), ledger.Expenses, index, row); err != nil {
 		s.writeBookError(w, r, err)
 		return
 	}
-	httpjson.Write(w, http.StatusOK, viewOf(expense))
+	httpjson.Write(w, http.StatusOK, s.view(expense))
 }
 
 func writeExpenseNotFound(w http.ResponseWriter) {

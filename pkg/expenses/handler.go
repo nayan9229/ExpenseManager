@@ -209,7 +209,7 @@ func (s Service) read(w http.ResponseWriter, r *http.Request) {
 		kept = inWindow(all, from, to)
 	}
 	for _, e := range kept {
-		model.Expenses = append(model.Expenses, viewOf(e))
+		model.Expenses = append(model.Expenses, s.view(e))
 	}
 	for _, m := range ledger.ParseMembers(snap.Rows[ledger.Members]) {
 		model.Members = append(model.Members, Member{

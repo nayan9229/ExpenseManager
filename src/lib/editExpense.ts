@@ -2,7 +2,8 @@
  * Editing and deleting an Expense (user stories 53 to 56): who may, and
  * the bridge between a stored Expense and the Quick Expense form's draft.
  */
-import { isActive, normalisePayee, normaliseReceiptNumber, type BookKind, type Expense, type Member, type UpdateExpenseInput } from './api'
+import { isActive, normaliseReceiptNumber, type BookKind, type Expense, type Member, type UpdateExpenseInput } from './api'
+import { normalisePayee } from './payee'
 import type { ExpenseDraft } from './quickExpense'
 
 /**
