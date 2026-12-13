@@ -57,13 +57,14 @@ const SpreadsheetName = "Expenses_Database"
 // round-trips; callers batch by asking for several tabs at once.
 type Ledger interface {
 	// Ensure finds or creates the Ledger spreadsheet, then every missing tab
-	// with its header row written and frozen. An existing tab is repaired:
+	// of layout with its header row written and frozen. A tab the layout
+	// does not hold is neither made nor touched. An existing tab is repaired:
 	// row 1 is frozen, an empty row 1 gets the headers, and a row 1 that is
 	// the headers with only trailing ones missing (a Ledger made before a
 	// column was appended) gets the missing ones written at its end; any
 	// other row 1 is left alone and reported. Running it twice changes
 	// nothing.
-	Ensure(ctx context.Context) (Report, error)
+	Ensure(ctx context.Context, layout Layout) (Report, error)
 	// Read returns the data rows (everything below the header) of each tab
 	// in one round-trip. Rows are padded to the tab's column count and blank
 	// rows are kept, so an index into Rows[tab] is stable for Update. A
@@ -112,13 +113,16 @@ const (
 	HeaderMismatched
 )
 
-// CheckHeader compares row 1 of tab with Columns[tab], ignoring surrounding
-// spaces.
+// CheckHeader compares row 1 of tab with Columns[tab] (Family's layout),
+// ignoring surrounding spaces.
 func CheckHeader(tab Tab, row []string) HeaderState {
+	return checkHeader(Columns[tab], row)
+}
+
+func checkHeader(want, row []string) HeaderState {
 	if strings.TrimSpace(strings.Join(row, "")) == "" {
 		return HeaderEmpty
 	}
-	want := Columns[tab]
 	for i, col := range want {
 		if i >= len(row) {
 			return HeaderShort
@@ -130,9 +134,13 @@ func CheckHeader(tab Tab, row []string) HeaderState {
 	return HeaderOK
 }
 
-// MissingHeaders is what Ensure appends to a HeaderShort row 1.
+// MissingHeaders is what Ensure appends to a HeaderShort row 1 of a tab in
+// Family's layout.
 func MissingHeaders(tab Tab, row []string) []string {
-	want := Columns[tab]
+	return missingHeaders(Columns[tab], row)
+}
+
+func missingHeaders(want, row []string) []string {
 	if len(row) >= len(want) {
 		return nil
 	}

@@ -34,7 +34,7 @@ func NewSheets(sheetsSvc *sheets.Service, driveSvc *drive.Service, folderID, she
 // numericColumns are the only columns that should hold numbers. Every other
 // column of a tab Bootstrap creates is formatted as plain text, so a PIN of
 // `0123` keeps its zero and a date stays `YYYY-MM-DD` when the Admin types it.
-var numericColumns = map[string]bool{"Amount": true, "Monthly_Budget_Limit": true, "Due_Day_Of_Month": true}
+var numericColumns = map[string]bool{"Amount": true, "Monthly_Budget_Limit": true, WholeBudgetColumn: true, "Due_Day_Of_Month": true}
 
 // textColumns must read back exactly as written even in a Ledger whose
 // column was added after Bootstrap formatted the tab (so it has no plain-text
@@ -81,7 +81,7 @@ func (s *Sheets) locate(ctx context.Context, create bool) (id string, created bo
 }
 
 // Ensure implements Ledger.
-func (s *Sheets) Ensure(ctx context.Context) (Report, error) {
+func (s *Sheets) Ensure(ctx context.Context, layout Layout) (Report, error) {
 	id, createdSpreadsheet, err := s.locate(ctx, true)
 	if err != nil {
 		return Report{}, err
@@ -101,7 +101,7 @@ func (s *Sheets) Ensure(ctx context.Context) (Report, error) {
 	}
 	var missing, found []Tab
 	var structural []*sheets.Request // AddSheet replies first, in `missing` order
-	for _, tab := range Tabs {
+	for _, tab := range layout.Tabs {
 		if existing[string(tab)] != nil {
 			found = append(found, tab)
 			continue
@@ -133,15 +133,15 @@ func (s *Sheets) Ensure(ctx context.Context) (Report, error) {
 					Fields:     "gridProperties.frozenRowCount",
 				}})
 			}
-			switch CheckHeader(tab, firstRows[tab]) {
+			switch layout.CheckHeader(tab, firstRows[tab]) {
 			case HeaderEmpty:
-				headers = append(headers, &sheets.ValueRange{Range: a1(tab, "A1"), Values: [][]any{toAny(Columns[tab])}})
+				headers = append(headers, &sheets.ValueRange{Range: a1(tab, "A1"), Values: [][]any{toAny(layout.Headers[tab])}})
 				report.HeaderWritten[tab] = true
 			case HeaderShort:
 				from := len(firstRows[tab])
-				missing := MissingHeaders(tab, firstRows[tab])
+				missing := layout.MissingHeaders(tab, firstRows[tab])
 				headers = append(headers, &sheets.ValueRange{Range: a1(tab, columnLetter(from)+"1"), Values: [][]any{toAny(missing)}})
-				formats = append(formats, textFormatRequests(props.SheetId, Columns[tab], from)...)
+				formats = append(formats, textFormatRequests(props.SheetId, layout.Headers[tab], from)...)
 				report.HeaderExtended[tab] = missing
 			case HeaderMismatched:
 				report.HeaderMismatch[tab] = firstRows[tab]
@@ -156,8 +156,8 @@ func (s *Sheets) Ensure(ctx context.Context) (Report, error) {
 		}
 		for i, tab := range missing {
 			sheetID := added.Replies[i].AddSheet.Properties.SheetId
-			formats = append(formats, formatRequests(sheetID, Columns[tab])...)
-			headers = append(headers, &sheets.ValueRange{Range: a1(tab, "A1"), Values: [][]any{toAny(Columns[tab])}})
+			formats = append(formats, formatRequests(sheetID, layout.Headers[tab])...)
+			headers = append(headers, &sheets.ValueRange{Range: a1(tab, "A1"), Values: [][]any{toAny(layout.Headers[tab])}})
 			report.TabCreated[tab] = true
 		}
 	}

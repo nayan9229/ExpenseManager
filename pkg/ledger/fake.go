@@ -54,7 +54,7 @@ func (f *Fake) Tab(tab Tab) *FakeTab {
 }
 
 // Ensure implements Ledger.
-func (f *Fake) Ensure(context.Context) (Report, error) {
+func (f *Fake) Ensure(_ context.Context, layout Layout) (Report, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.Err != nil {
@@ -69,19 +69,19 @@ func (f *Fake) Ensure(context.Context) (Report, error) {
 		f.Writes++
 		report.SpreadsheetCreated = true
 	}
-	for _, tab := range Tabs {
+	for _, tab := range layout.Tabs {
 		if t, ok := f.tabs[tab]; ok {
 			if !t.Frozen {
 				t.Frozen = true
 				f.Writes++
 			}
-			switch CheckHeader(tab, t.Header) {
+			switch layout.CheckHeader(tab, t.Header) {
 			case HeaderEmpty:
-				t.Header = append([]string(nil), Columns[tab]...)
+				t.Header = append([]string(nil), layout.Headers[tab]...)
 				f.Writes++
 				report.HeaderWritten[tab] = true
 			case HeaderShort:
-				missing := MissingHeaders(tab, t.Header)
+				missing := layout.MissingHeaders(tab, t.Header)
 				t.Header = append(t.Header, missing...)
 				f.Writes++
 				report.HeaderExtended[tab] = missing
@@ -90,7 +90,7 @@ func (f *Fake) Ensure(context.Context) (Report, error) {
 			}
 			continue
 		}
-		f.tabs[tab] = &FakeTab{Header: append([]string(nil), Columns[tab]...), Frozen: true}
+		f.tabs[tab] = &FakeTab{Header: append([]string(nil), layout.Headers[tab]...), Frozen: true}
 		f.Writes++
 		report.TabCreated[tab] = true
 	}

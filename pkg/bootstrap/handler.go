@@ -39,6 +39,10 @@ type Service struct {
 	Ledger ledger.Ledger
 	// FolderID is the Book's Drive folder.
 	FolderID string
+	// Layout is the tabs and headers the Book's Ledger must have.
+	Layout ledger.Layout
+	// Kind picks the Categories a new Ledger is seeded with.
+	Kind ledger.BookKind
 }
 
 // Item is one thing Bootstrap ensured.
@@ -84,8 +88,8 @@ type HeaderMismatch struct {
 	Message string `json:"message"`
 }
 
-func mismatchOf(tab ledger.Tab, found []string) HeaderMismatch {
-	expected := ledger.Columns[tab]
+func mismatchOf(layout ledger.Layout, tab ledger.Tab, found []string) HeaderMismatch {
+	expected := layout.Headers[tab]
 	return HeaderMismatch{
 		Tab: tab, Found: found, Expected: expected,
 		Message: fmt.Sprintf("Row 1 of the %s tab is not the expected header, so the app may misread it. Repair left it alone; change row 1 to: %s.",
@@ -111,7 +115,7 @@ func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	Service{Store: book.Store, Ledger: book.Ledger, FolderID: book.FolderID}.serve(w, r)
+	Service{Store: book.Store, Ledger: book.Ledger, FolderID: book.FolderID, Layout: book.Layout(), Kind: book.Kind}.serve(w, r)
 }
 
 func (s Service) serve(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +126,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 		googleerror.Write(w, err)
 		return
 	}
-	ensured, err := s.Ledger.Ensure(ctx)
+	ensured, err := s.Ledger.Ensure(ctx, s.Layout)
 	if err != nil {
 		googleerror.Write(w, err)
 		return
@@ -136,7 +140,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 		HeadersExtended:  []HeaderExtension{},
 		HeaderMismatches: []HeaderMismatch{},
 	}
-	for _, tab := range ledger.Tabs {
+	for _, tab := range s.Layout.Tabs {
 		report.Tabs[tab] = Item{Created: ensured.TabCreated[tab]}
 		report.Seeded[tab] = 0
 		if ensured.HeaderWritten[tab] {
@@ -146,20 +150,21 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 			report.HeadersExtended = append(report.HeadersExtended, HeaderExtension{Tab: tab, Added: added})
 		}
 		if found, ok := ensured.HeaderMismatch[tab]; ok {
-			report.HeaderMismatches = append(report.HeaderMismatches, mismatchOf(tab, found))
+			report.HeaderMismatches = append(report.HeaderMismatches, mismatchOf(s.Layout, tab, found))
 		}
 	}
 
-	snap, err := s.Ledger.Read(ctx, ledger.Members, ledger.Categories)
+	seeded := seededTabs(s.Layout)
+	snap, err := s.Ledger.Read(ctx, seeded...)
 	if err != nil {
 		googleerror.Write(w, err)
 		return
 	}
-	for _, tab := range []ledger.Tab{ledger.Members, ledger.Categories} {
+	for _, tab := range seeded {
 		if hasRows(snap.Rows[tab]) {
 			continue
 		}
-		rows := seedRows(tab)
+		rows := seedRows(tab, s.Kind)
 		if err := s.Ledger.Append(ctx, tab, rows); err != nil {
 			googleerror.Write(w, err)
 			return
@@ -168,6 +173,18 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpjson.Write(w, http.StatusOK, report)
+}
+
+// seededTabs are the tabs of layout that have seeds: Members (Family's
+// alone) and Categories.
+func seededTabs(layout ledger.Layout) []ledger.Tab {
+	var tabs []ledger.Tab
+	for _, tab := range []ledger.Tab{ledger.Members, ledger.Categories} {
+		if layout.Has(tab) {
+			tabs = append(tabs, tab)
+		}
+	}
+	return tabs
 }
 
 // hasRows reports whether a tab holds at least one non-blank row. A tab the
