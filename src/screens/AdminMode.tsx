@@ -26,22 +26,25 @@ import { OfflineQueuePanel } from '../components/OfflineQueuePanel'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { ApiError, runBootstrap, type Category, type Expense, type Member, type ReadModel } from '../lib/api'
 import { receiptNumberLine } from '../lib/receipts'
-import { markPaidBack, useMonthModel, usePendingReimbursements } from '../lib/adminData'
+import { markPaidBack, useAdminModel, usePendingReimbursements } from '../lib/adminData'
 import { currentBook, useCurrentBook } from '../lib/book'
-import { skippedBookLines } from '../lib/bookList'
+import { bookKind, skippedBookLines } from '../lib/bookList'
 import { bookTitle } from '../lib/bookSwitch'
 import {
+  adminView,
+  adminWords,
   breakdown,
-  burnRates,
   categoryKey,
-  dueNotLogged,
   mergeExpenses,
   paidByMember,
   prefillFromRule,
   reimbursableQueue,
   repairSummary,
   repairWarnings,
+  type AdminWords,
   type Bar,
+  type BurnRates,
+  type DueRule,
 } from '../lib/adminMode'
 import {
   ADMIN_DISCONNECTED,
@@ -83,16 +86,21 @@ type Props = {
 }
 
 /**
- * Admin Mode (user stories 57 to 65): the month at a glance. Every panel
- * is computed on the device from the selected month's Expenses, narrowed
- * by the Member filter (Paid By). The "Due this month" card always looks at
- * the whole Household, since a Rule is logged by whoever pays it.
+ * Admin Mode (user stories 57 to 65): the month at a glance in a Monthly
+ * Book; in a Whole Book, everything spent so far against its whole-life
+ * Budgets, with the months to browse below (ADR-0005). Every panel is
+ * computed on the device (`adminView`), narrowed by the Member filter (Paid
+ * By). The "Due this month" card, Monthly only, always looks at the whole
+ * Household, since a Rule is logged by whoever pays it.
  */
 export function AdminMode(props: Props) {
   const { member, model, month, onMonth, filter, onFilter } = props
   const today = istToday()
   const thisMonth = monthOf(today)
-  const monthModel = useMonthModel(month)
+  const kind = bookKind(model, useCurrentBook())
+  const whole = kind === 'whole'
+  // The month on screen in a Monthly Book; the whole Ledger in a Whole Book.
+  const monthModel = useAdminModel(kind, month)
   const pendingModel = usePendingReimbursements()
   const offlineItems = useOfflineQueue()
   const data = monthModel.data
@@ -109,15 +117,15 @@ export function AdminMode(props: Props) {
     if (unpaired) onUnpaired()
   }, [unpaired, onUnpaired])
 
-  const monthExpenses = data ? data.expenses.filter((e) => monthOf(e.expenseDate) === month) : []
-  const shown = paidByMember(monthExpenses, filter)
-  const burn = burnRates(categories, shown)
+  const recurringRules = data?.recurringRules ?? model.recurringRules
+  const { burn, monthExpenses: shown, due } = adminView({ kind, expenses: data?.expenses ?? [], categories, recurringRules, month, filter })
   // Every pending Reimbursement, however old; until that list arrives, the
   // ones in the windows already loaded.
   const owed = pendingModel.data?.expenses ?? mergeExpenses(model.expenses, data?.expenses ?? [])
   const queue = reimbursableQueue(paidByMember(owed, filter), members)
-  const due = dueNotLogged(data?.recurringRules ?? model.recurringRules, monthExpenses, month)
   const filterName = filter === null ? null : (members.find((m) => m.memberId === filter)?.name ?? 'Unknown')
+  const words = adminWords(kind, filterName, month)
+  const monthSelector = <MonthSelector month={month} thisMonth={thisMonth} onMonth={onMonth} />
   const title = bookTitle(model, useCurrentBook())
 
   return (
@@ -166,7 +174,8 @@ export function AdminMode(props: Props) {
 
       <SavedLine justSaved={props.justSaved} justDeleted={props.justDeleted} />
 
-      <MonthSelector month={month} thisMonth={thisMonth} onMonth={onMonth} />
+      {/* A Whole Book browses months below its all-time panels. */}
+      {!whole && monthSelector}
 
       <MemberFilter members={members} filter={filter} onFilter={onFilter} />
 
@@ -185,7 +194,7 @@ export function AdminMode(props: Props) {
       {monthModel.isPending ? (
         <p aria-live="polite" className="flex items-center gap-3 text-lg">
           <CircleDashed aria-hidden="true" className="size-7 shrink-0 animate-spin text-brass" />
-          Loading {monthLabel(month)}…
+          {words.loading}
         </p>
       ) : monthModel.isError && !data ? (
         // A dead Google Connection has its own alert above; the server's message is never shown for it.
@@ -193,7 +202,7 @@ export function AdminMode(props: Props) {
           <section role="alert" className="flex flex-col gap-4 rounded-3xl bg-sand p-5">
             <p className="flex items-start gap-3 text-lg">
               <TriangleAlert aria-hidden="true" className="mt-0.5 size-7 shrink-0 text-terracotta" />
-              Could not load {monthLabel(month)}: {monthModel.error.message}
+              {words.couldNotLoad}: {monthModel.error.message}
             </p>
             <Button icon={RefreshCw} onClick={() => void monthModel.refetch()} className="w-full">
               Try again
@@ -202,21 +211,25 @@ export function AdminMode(props: Props) {
         )
       ) : (
         <div aria-busy={loadingMonth} className={'flex flex-col gap-8 ' + (loadingMonth ? 'opacity-60' : '')}>
-          <BurnRatePanel burn={burn} who={filterName} />
-          <BreakdownPanel burn={burn} who={filterName} />
-          <DuePanel
-            due={due}
-            month={month}
-            hasRules={(data?.recurringRules ?? model.recurringRules).length > 0}
-            onLog={(prefill) => props.onQuickExpense(prefill)}
-            categories={categories}
-            today={today}
-          />
+          <BurnRatePanel burn={burn} words={words} />
+          <BreakdownPanel burn={burn} words={words} />
+          {due && (
+            <DuePanel
+              due={due}
+              month={month}
+              hasRules={recurringRules.length > 0}
+              onLog={(prefill) => props.onQuickExpense(prefill)}
+              categories={categories}
+              today={today}
+            />
+          )}
           <QueuePanel queue={queue} members={members} categories={categories} today={today} onUnpaired={props.onUnpaired} />
+          {whole && monthSelector}
           <MonthExpenses
             expenses={shown}
             month={month}
             who={filterName}
+            words={words}
             members={members}
             categories={categories}
             today={today}
@@ -499,10 +512,10 @@ function OverLine({ bar }: { bar: Bar }) {
   )
 }
 
-function BurnRatePanel({ burn, who }: { burn: ReturnType<typeof burnRates>; who: string | null }) {
+function BurnRatePanel({ burn, words }: { burn: BurnRates; words: AdminWords }) {
   const h = burn.household
   return (
-    <Panel title={who ? `Spent by ${who}` : 'Household this month'}>
+    <Panel title={words.spentTitle}>
       <div className="flex flex-col gap-2">
         <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-lg">
           <span className="text-2xl font-bold tabular-nums">{formatRupees(h.spent)}</span>
@@ -539,12 +552,12 @@ function BurnRatePanel({ burn, who }: { burn: ReturnType<typeof burnRates>; who:
   )
 }
 
-function BreakdownPanel({ burn, who }: { burn: ReturnType<typeof burnRates>; who: string | null }) {
+function BreakdownPanel({ burn, words }: { burn: BurnRates; words: AdminWords }) {
   const rows = breakdown(burn)
   return (
     <Panel title="Category breakdown">
       {rows.length === 0 ? (
-        <p className="text-lg">{who ? `${who} paid for nothing this month.` : 'Nothing spent this month yet.'}</p>
+        <p className="text-lg">{words.nothingSpent}</p>
       ) : (
         <ul className="flex flex-col divide-y-2 divide-warm-white">
           {rows.map((r) => (
@@ -575,7 +588,7 @@ function DuePanel({
   today,
   onLog,
 }: {
-  due: ReturnType<typeof dueNotLogged>
+  due: DueRule[]
   month: Month
   hasRules: boolean
   categories: Category[]
@@ -742,6 +755,7 @@ function MonthExpenses({
   expenses,
   month,
   who,
+  words,
   members,
   categories,
   today,
@@ -750,6 +764,7 @@ function MonthExpenses({
   expenses: Expense[]
   month: Month
   who: string | null
+  words: AdminWords
   members: Member[]
   categories: Category[]
   today: string
@@ -762,7 +777,7 @@ function MonthExpenses({
       </h2>
       {expenses.length > 0 && <p className="text-lg">Tap one to fix or delete it.</p>}
       {expenses.length === 0 ? (
-        <p className="rounded-2xl bg-sand p-4 text-lg">No Expenses this month.</p>
+        <p className="rounded-2xl bg-sand p-4 text-lg">{words.noExpensesInMonth}</p>
       ) : (
         <ul className="flex flex-col gap-3">
           {expenses.map((e) => (
