@@ -157,7 +157,7 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 	// Idempotent replay first: a create the client retried after a lost
 	// response is answered with what was stored, whatever it sends now.
 	if stored, _, ok := ledger.FindExpense(snap.Rows[ledger.Expenses], strings.ToLower(req.ID)); ok {
-		httpjson.Write(w, http.StatusOK, viewOf(stored))
+		httpjson.Write(w, http.StatusOK, s.view(stored))
 		return
 	}
 	if !s.keepsPayee() {
@@ -172,7 +172,7 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 		if !s.attachReceipt(w, r, req, snap.Rows[ledger.Expenses], &expense) {
 			return
 		}
-	} else if !req.Force && writeDuplicate(w, snap.Rows[ledger.Expenses], expense) {
+	} else if !req.Force && s.writeDuplicate(w, snap.Rows[ledger.Expenses], expense) {
 		// No Receipt file, so no File_Hash: only the Receipt Number and
 		// Amount can match.
 		return
@@ -181,7 +181,7 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 		s.writeBookError(w, r, err)
 		return
 	}
-	httpjson.Write(w, http.StatusCreated, viewOf(expense))
+	httpjson.Write(w, http.StatusCreated, s.view(expense))
 }
 
 // writeLedgerError maps a Ledger failure onto the envelope: a missing

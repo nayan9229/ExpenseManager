@@ -40,3 +40,14 @@ func viewOf(e ledger.Expense) Expense {
 		Payee: e.Payee,
 	}
 }
+
+// view is viewOf for this request's Book: a Monthly Book (Family included)
+// answers every Expense with a blank Payee, even one the Admin typed into
+// the sheet by hand, so no Family screen or kept read model holds one.
+func (s Service) view(e ledger.Expense) Expense {
+	v := viewOf(e)
+	if !s.keepsPayee() {
+		v.Payee = ""
+	}
+	return v
+}

@@ -77,7 +77,8 @@ type Ledger interface {
 	// Admin would type them (numbers stay numbers) but never as a formula.
 	Append(ctx context.Context, tab Tab, rows [][]string) error
 	// Update rewrites one data row; index 0 is the first row below the header.
-	// The same no-formula rule as Append applies.
+	// A row shorter than the tab writes only its own cells and leaves the
+	// ones after it as they are. The same no-formula rule as Append applies.
 	Update(ctx context.Context, tab Tab, index int, row []string) error
 }
 
