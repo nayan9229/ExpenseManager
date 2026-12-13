@@ -11,7 +11,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { ApiError, type ReadModel } from './api'
 import { FAMILY_BOOK, currentBook, setCurrentBook, type BookId } from './book'
-import { booksOf } from './bookList'
+import { UNNAMED_BOOK, bookName } from './bookList'
 import type { OfflineQueue } from './offlineQueue'
 import { appQueue, queryClient, readModelKey, showKeptReadModel } from './readModel'
 
@@ -125,7 +125,7 @@ export async function leaveRefusedBook(
 ): Promise<boolean> {
   const reason = bookRefused(error, book)
   if (reason === null || book !== currentBook()) return false
-  const name = (books && booksOf(books).find((b) => b.id === book)?.name) ?? 'this Book'
+  const name = books ? bookName(books, book) : UNNAMED_BOOK
   setBookNotice(reason === 'gone' ? 'This Book is no longer in the list, so the app is back in Family.' : cannotOpenMessage(reason, name))
   if (client.getQueryData(readModelKey(FAMILY_BOOK)) === undefined) await showKeptReadModel(client, queue, FAMILY_BOOK)
   setCurrentBook(FAMILY_BOOK)
