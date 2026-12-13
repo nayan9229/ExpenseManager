@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button } from '../components/Button'
 import { ExpenseForm } from '../components/ExpenseForm'
 import { ApiError, type Expense, type Member, type ReadModel } from '../lib/api'
+import { currentBook } from '../lib/book'
 import { canEdit, draftFromExpense, toUpdateInput } from '../lib/editExpense'
 import { istToday } from '../lib/istDate'
 import type { ExpenseDraft } from '../lib/quickExpense'
@@ -36,6 +37,8 @@ function failure(err: unknown, verb: 'saved' | 'deleted'): string {
  */
 export function EditExpense({ member, model, expense, onSaved, onDeleted, onCancel, onUnpaired }: Props) {
   const [today] = useState(() => istToday())
+  // The Book the Expense was opened from: the edit or delete acts there.
+  const [book] = useState(currentBook)
   const [pending, setPending] = useState<'saved' | 'deleted' | null>(null)
   const busy = pending !== null
   const [confirming, setConfirming] = useState(false)
@@ -81,7 +84,7 @@ export function EditExpense({ member, model, expense, onSaved, onDeleted, onCanc
           variant="danger"
           disabled={busy}
           className="w-full"
-          onClick={() => void run(() => removeExpense(expense.id), 'deleted', () => onDeleted(expense))}
+          onClick={() => void run(() => removeExpense(expense.id, { book }), 'deleted', () => onDeleted(expense))}
         >
           {busy ? 'Deleting…' : 'Yes, delete'}
         </Button>
@@ -110,7 +113,7 @@ export function EditExpense({ member, model, expense, onSaved, onDeleted, onCanc
       busy={busy}
       busyLabel={pending === 'deleted' ? 'Save' : 'Saving…'}
       error={error}
-      onSubmit={(draft: ExpenseDraft) => void run(() => saveEdit(toUpdateInput(draft, expense.id), { base: expense }), 'saved', onSaved)}
+      onSubmit={(draft: ExpenseDraft) => void run(() => saveEdit(toUpdateInput(draft, expense.id), { base: expense, book }), 'saved', onSaved)}
       onCancel={onCancel}
       footer={footer}
       receiptNumberField
