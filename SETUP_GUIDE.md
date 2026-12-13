@@ -1,6 +1,6 @@
 # Setup & Deployment Guide: Google Cloud Console + Vercel
 
-This guide walks through connecting your **Expense Manager** Google Drive folder to your Vercel deployment using a permanent, non-expiring OAuth 2.0 Refresh Token. That is the Household's first **Google Connection**. [Step 8](#step-8-reconnect-the-google-connection) covers **Reconnect**: how the Admin grants it again from the app if it ever dies.
+This guide walks through connecting your **Expense Manager** Google Drive folder to your Vercel deployment using a permanent, non-expiring OAuth 2.0 Refresh Token. That is the Household's first **Google Connection**. [Step 8](#step-8-reconnect-the-google-connection) covers **Reconnect**: how the Admin grants it again from the app if it ever dies. [Step 9](#step-9-add-a-book) covers adding a second **Book**, such as Home Build, later.
 
 > **Faster:** `bash scripts/setup-wizard.sh` walks you through these same steps one screen at a time, writes `.env`, creates the store for the Google Connection and pushes every variable to Vercel. It is safe to re-run on a Household that is already set up: Enter keeps every saved value. This page is the same procedure by hand. The full deploy, pairing and Ledger guide is [README.md](README.md).
 >
@@ -121,7 +121,7 @@ This guide walks through connecting your **Expense Manager** Google Drive folder
    JWT_SECRET="generate-a-random-32-char-secret-string"
    ```
    Leave `BLOB_STORE_ID` out of `.env` (or blank): it belongs to the deployed app. On localhost a Reconnect is saved to `.google-connection.local.json` in the project root (git-ignored), so a Reconnect on localhost does not affect Production. Under `vercel dev` that file is used automatically, whatever `.env` holds. If the local app shows no Reconnect action, add `VERCEL_ENV=development` to `.env`: it is the manual switch for a machine where `vercel dev` does not mark its functions as local.
-2. Run `vercel dev --listen 3000`, open http://localhost:3000 and pair with the Access Code. The first paired device runs Bootstrap by itself: it creates the `Receipts` folder and the `Expenses_Database` Ledger (four tabs, headers, seven Categories and an `admin` Member) inside your folder. There is nothing to run by hand, and running it again changes nothing. To watch it directly: `curl -c jar -X POST -H 'Content-Type: application/json' -d '{"accessCode":"..."}' http://localhost:3000/api/pair && curl -b jar -X POST http://localhost:3000/api/bootstrap`.
+2. Run `vercel dev --listen 3000`, open http://localhost:3000 and pair with the Access Code. The first paired device runs Bootstrap by itself: it creates the `Receipts` folder and the `Expenses_Database` Ledger (five tabs: `Expenses`, `Members`, `Categories`, `Recurring_Rules` and an empty `Books`; headers, eight Categories and an `admin` Member) inside your folder. There is nothing to run by hand, and running it again changes nothing. To watch it directly: `curl -c jar -X POST -H 'Content-Type: application/json' -d '{"accessCode":"..."}' http://localhost:3000/api/pair && curl -b jar -X POST http://localhost:3000/api/bootstrap`.
 3. Open the Ledger (the app links to it from the Member picker) and set the Admin's PIN: Members tab, `PIN_Code` cell of the `admin` row, four digits. Optionally copy the Ledger's ID from its URL into `GOOGLE_SHEET_ID` so the functions skip the folder lookup.
 
 ---
@@ -198,3 +198,43 @@ Reconnect is in Admin Mode, and Admin Mode needs the Members saved on your phone
 2. **Redeploy:** `vercel deploy --prod`.
 
 The app is then back on the environment variable, the Members load, and Reconnect is available in Admin Mode again.
+
+---
+
+## Step 9: Add a Book
+
+A **Book** is a separate set of Expenses, Categories and Receipts with its own Drive folder and its own Ledger. Everything you set up in Steps 1 to 8 is the **Family** Book. Add another Book, such as **Home Build**, when you want to track some spending completely apart from Family. You need no computer, no new variable in Vercel and no redeploy: only Google Drive and the Family Ledger. The full reference, with every message the app can show, is [README.md, "Add a Book"](README.md#add-a-book).
+
+### 9.1 Once only: give the Family Ledger its `Books` tab
+A Household set up before Books existed has no `Books` tab yet. Open **Admin Mode** and tap **Repair the Ledger and Drive folder** once. It says **"Added the Books tab."** A Household set up after Books existed already has the tab, and Repair changes nothing.
+
+### 9.2 Make the Book's folder
+1. In [Google Drive](https://drive.google.com/), signed in as the Admin, make a **new, empty folder** in **My Drive**, for example `Home Build`. Not in a **Shared Drive**: the app cannot use a folder there.
+2. Open the folder and copy its ID from the address bar: the part after `/folders/`, the same way as [Step 1](#step-1-get-your-google-drive-folder-id). Copy only the ID, not the whole address.
+
+### 9.3 Add one row to the `Books` tab
+Open the Family Ledger (**Open the Ledger** in Admin Mode, while Family is open), go to the `Books` tab and fill in one row under the header:
+
+| Book_Name | Kind | Drive_Folder_ID | Accent_Color | Visible_To_Roles |
+|---|---|---|---|---|
+| `Home Build` | `whole` | the ID from 9.2 | `brass` | `admin, parent` |
+
+- **Book_Name:** the name shown in the app's header and switch.
+- **Kind:** `whole` for a **Whole Book** (one Budget per Category for the Book's whole life, like a home build) or `monthly` for a **Monthly Book** (monthly Budgets, like Family). **The kind is fixed the first time the Book is opened.**
+- **Drive_Folder_ID:** the folder ID from 9.2. A different folder ID is a different Book.
+- **Accent_Color:** `brass` or `mocha`. Blank or anything else means `brass`.
+- **Visible_To_Roles:** which Roles may open the Book, separated by commas: `admin`, `parent`, `kid`. **A blank cell means all Roles, kids included.** That is why Home Build's row says `admin, parent`.
+
+### 9.4 Open the Book once as the Admin
+1. Wait about a minute, then open **Admin Mode** (or close and reopen the app). A switch appears in the header.
+2. Tap the switch and pick your Book. The first time, the app makes a `Receipts` folder and an `Expenses_Database` Ledger inside the Book's folder. A Whole Book starts with fourteen building Categories at Budget 0.
+3. Tap **Open the Ledger** while the Book is open: that opens the Book's own Ledger. Set its Budgets in the `Categories` tab whenever you have them.
+
+Parents can open the Book only after you have done this once; until then the app asks them to ask the Admin to open it once.
+
+### 9.5 Good to know
+- **Fix a skipped row.** A row the app cannot use is skipped and Admin Mode, under **Household tools**, says which row and why, for example "Row 3 of Books was skipped: no folder ID". Family keeps working whatever is in the `Books` tab.
+- **Rename freely.** You can change a Book's name, colour or Roles at any time. Do not change its folder ID or its kind.
+- **Do not rename a Book's Ledger** (`Expenses_Database`) in Drive. The app finds it by that name inside the Book's folder; renamed, the app makes a new, empty Ledger beside it.
+- **Hide a finished Book** by deleting its row. Nothing in Drive is removed. **Bring it back** by adding the same row again, with the same folder ID and kind.
+- **Shared by every Book:** the Members and their PINs, the Access Code, Pairing and the Google Connection. If the Google Connection dies, every Book stops until you Reconnect ([Step 8](#step-8-reconnect-the-google-connection)); one Reconnect brings every Book back.
