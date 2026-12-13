@@ -36,7 +36,7 @@ var Columns = map[Tab][]string{
 	Expenses: {
 		"ID", "Created_At", "Updated_At", "Expense_Date", "Logged_By", "Paid_By", "Amount", "Currency",
 		"Category", "Merchant_Note", "Payment_Method", "Drive_File_ID", "Drive_View_URL", "File_Hash",
-		"Reimbursement_Status", "Status", "Receipt_Number",
+		"Reimbursement_Status", "Status", "Receipt_Number", "Payee",
 	},
 	Members:        {"Member_ID", "Name", "Role", "Default_Payment_Method", "PIN_Code", "Avatar_Color"},
 	Categories:     {"Category_Name", "Icon_Emoji", "Color_Hex", "Monthly_Budget_Limit", "Visible_To_Roles"},
@@ -77,7 +77,8 @@ type Ledger interface {
 	// Admin would type them (numbers stay numbers) but never as a formula.
 	Append(ctx context.Context, tab Tab, rows [][]string) error
 	// Update rewrites one data row; index 0 is the first row below the header.
-	// The same no-formula rule as Append applies.
+	// A row shorter than the tab writes only its own cells and leaves the
+	// ones after it as they are. The same no-formula rule as Append applies.
 	Update(ctx context.Context, tab Tab, index int, row []string) error
 }
 

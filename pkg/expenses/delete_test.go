@@ -42,7 +42,7 @@ func TestADeleteLeavesEveryOtherCellAsTheAdminTypedIt(t *testing.T) {
 		t.Fatalf("status = %d body = %s, want 200", status, raw)
 	}
 
-	want := append([]string(nil), handTyped...)
+	want := append(append([]string(nil), handTyped...), "") // the Payee cell
 	want[2] = "2026-10-31T09:15:00+05:30"
 	want[15] = "deleted"
 	if rows := f.ledger.Tab(ledger.Expenses).Rows; !reflect.DeepEqual(rows, [][]string{want}) {

@@ -191,6 +191,12 @@ export type Expense = {
    * older copy kept on the phone.
    */
   receiptNumber?: string
+  /**
+   * Who was paid (GLOSSARY: Payee), as text; blank means none. Recorded in
+   * a Whole Book only: always blank in a Monthly Book. Absent from an older
+   * server or an older copy kept on the phone.
+   */
+  payee?: string
 }
 
 /** An Expense's lifecycle; a deleted one stays in the Ledger (GLOSSARY: Soft Delete). */
@@ -206,6 +212,7 @@ export type CreateExpenseInput = Pick<
   Expense,
   'id' | 'expenseDate' | 'loggedBy' | 'paidBy' | 'amount' | 'category' | 'merchantNote' | 'paymentMethod' | 'reimbursementStatus'
 > &
+  Partial<Pick<Expense, 'payee'>> &
   ReceiptFields
 
 /**
@@ -230,6 +237,9 @@ export function normaliseReceiptNumber(value: string | null | undefined): string
   const number = (value ?? '').trim()
   return number === '' ? undefined : number
 }
+
+/** The Payee text rules live in ./payee; kept here too, beside the Expense they belong to. */
+export { MAX_PAYEE, normalisePayee } from './payee'
 
 /** The Expense that already holds this Receipt, when `err` is a 409 DUPLICATE_RECEIPT; otherwise null. */
 export function duplicateReceiptOf(err: unknown): Expense | null {
@@ -381,7 +391,7 @@ export async function createExpense(input: CreateExpenseInput, fetchImpl: typeof
  * keeps its stored value, so "Mark done" can send only the Reimbursement.
  */
 export type UpdateExpenseInput = Pick<Expense, 'id'> &
-  Partial<Pick<Expense, 'expenseDate' | 'paidBy' | 'amount' | 'category' | 'merchantNote' | 'paymentMethod' | 'reimbursementStatus' | 'receiptNumber'>>
+  Partial<Pick<Expense, 'expenseDate' | 'paidBy' | 'amount' | 'category' | 'merchantNote' | 'paymentMethod' | 'reimbursementStatus' | 'receiptNumber' | 'payee'>>
 
 /**
  * Edits an Expense of `book` in place and returns it as stored (`updatedAt` stamped).

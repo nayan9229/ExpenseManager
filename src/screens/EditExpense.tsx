@@ -6,6 +6,7 @@ import { ApiError, type Expense, type Member, type ReadModel } from '../lib/api'
 import { currentBook } from '../lib/book'
 import { canEdit, draftFromExpense, toUpdateInput } from '../lib/editExpense'
 import { istToday } from '../lib/istDate'
+import { usePayeeForm } from '../lib/payeeSuggestions'
 import type { ExpenseDraft } from '../lib/quickExpense'
 import { removeExpense, saveEdit } from '../lib/readModel'
 
@@ -39,6 +40,8 @@ export function EditExpense({ member, model, expense, onSaved, onDeleted, onCanc
   const [today] = useState(() => istToday())
   // The Book the Expense was opened from: the edit or delete acts there.
   const [book] = useState(currentBook)
+  // A Whole Book's Expense shows and sends its Payee, with the Payees already used in it as suggestions; a Monthly Book's never does.
+  const { kind, payeeField, payees } = usePayeeForm(model, book)
   const [pending, setPending] = useState<'saved' | 'deleted' | null>(null)
   const busy = pending !== null
   const [confirming, setConfirming] = useState(false)
@@ -106,7 +109,7 @@ export function EditExpense({ member, model, expense, onSaved, onDeleted, onCanc
       members={model.members}
       categories={model.categories}
       expenses={model.expenses}
-      initial={draftFromExpense(expense)}
+      initial={draftFromExpense(expense, kind)}
       today={today}
       excludeId={expense.id}
       editing
@@ -117,6 +120,8 @@ export function EditExpense({ member, model, expense, onSaved, onDeleted, onCanc
       onCancel={onCancel}
       footer={footer}
       receiptNumberField
+      payeeField={payeeField}
+      payees={payees}
     />
   )
 }

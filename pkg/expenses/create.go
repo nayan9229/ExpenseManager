@@ -41,6 +41,9 @@ type CreateRequest struct {
 	// ReceiptNumber is the number the merchant printed on the Receipt, as
 	// OCR read it and the Member confirmed it on the Scan form; optional.
 	ReceiptNumber string `json:"receiptNumber"`
+	// Payee is who was paid; optional, and kept in a Whole Book only. A
+	// device from before Payee never sends it.
+	Payee string `json:"payee"`
 	// Force saves even when FileHash, or the Receipt Number and Amount,
 	// match an active Expense ("Add anyway").
 	Force bool `json:"force"`
@@ -119,12 +122,17 @@ func ValidateCreate(req CreateRequest, members []ledger.Member, categories []led
 	if verr != nil {
 		return ledger.Expense{}, verr
 	}
+	payee, verr := checkPayee(req.Payee)
+	if verr != nil {
+		return ledger.Expense{}, verr
+	}
 	stamp := now.In(ledger.IST).Format(time.RFC3339)
 	return ledger.Expense{
 		ID: id, CreatedAt: stamp, UpdatedAt: stamp, ExpenseDate: date,
 		LoggedBy: loggedBy, PaidBy: paidBy, Amount: amount, Currency: ledger.Currency,
 		Category: category, MerchantNote: note, PaymentMethod: method,
 		Reimbursement: reimbursement, Status: ledger.StatusActive, ReceiptNumber: receiptNumber,
+		Payee: payee,
 	}, nil
 }
 
@@ -149,8 +157,11 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 	// Idempotent replay first: a create the client retried after a lost
 	// response is answered with what was stored, whatever it sends now.
 	if stored, _, ok := ledger.FindExpense(snap.Rows[ledger.Expenses], strings.ToLower(req.ID)); ok {
-		httpjson.Write(w, http.StatusOK, viewOf(stored))
+		httpjson.Write(w, http.StatusOK, s.view(stored))
 		return
+	}
+	if !s.keepsPayee() {
+		req.Payee = ""
 	}
 	expense, verr := ValidateCreate(req, ledger.ParseMembers(snap.Rows[ledger.Members]), ledger.ParseCategories(snap.Rows[ledger.Categories]), s.now())
 	if verr != nil {
@@ -161,7 +172,7 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 		if !s.attachReceipt(w, r, req, snap.Rows[ledger.Expenses], &expense) {
 			return
 		}
-	} else if !req.Force && writeDuplicate(w, snap.Rows[ledger.Expenses], expense) {
+	} else if !req.Force && s.writeDuplicate(w, snap.Rows[ledger.Expenses], expense) {
 		// No Receipt file, so no File_Hash: only the Receipt Number and
 		// Amount can match.
 		return
@@ -170,7 +181,7 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 		s.writeBookError(w, r, err)
 		return
 	}
-	httpjson.Write(w, http.StatusCreated, viewOf(expense))
+	httpjson.Write(w, http.StatusCreated, s.view(expense))
 }
 
 // writeLedgerError maps a Ledger failure onto the envelope: a missing

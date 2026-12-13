@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { ApiError, createExpense, getReadModel, getSessionState, isActive, normaliseReceiptNumber, pairDevice, runBootstrap, type CreateExpenseInput, type Expense } from './api'
+import { ApiError, createExpense, getReadModel, getSessionState, isActive, normalisePayee, normaliseReceiptNumber, pairDevice, runBootstrap, type CreateExpenseInput, type Expense } from './api'
 
 type Seen = { method: string; body: string | null; contentType: string | null }
 
@@ -209,5 +209,16 @@ describe('normaliseReceiptNumber', () => {
 
   test('blank, null or absent is none', () => {
     for (const blank of ['', '   ', null, undefined]) expect(normaliseReceiptNumber(blank)).toBeUndefined()
+  })
+})
+
+describe('normalisePayee', () => {
+  test('is trimmed with the spaces inside it collapsed, as the server stores it', () => {
+    expect(normalisePayee('  Sharma \t Steel   Traders ')).toBe('Sharma Steel Traders')
+    expect(normalisePayee('007')).toBe('007')
+  })
+
+  test('blank, null or absent is none', () => {
+    for (const blank of ['', '   ', null, undefined]) expect(normalisePayee(blank)).toBeUndefined()
   })
 })

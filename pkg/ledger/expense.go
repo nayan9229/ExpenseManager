@@ -46,6 +46,10 @@ const Currency = "INR"
 // as no reading.
 const MaxReceiptNumberLength = 40
 
+// MaxPayeeLength caps Payee, in characters, after its spaces are
+// collapsed: the `expenses` function refuses a longer one.
+const MaxPayeeLength = 80
+
 // DateLayout is how Expense_Date is written: `YYYY-MM-DD`.
 const DateLayout = "2006-01-02"
 
@@ -72,6 +76,10 @@ type Expense struct {
 	// stores it as text, and it reads back exactly as written (only
 	// trimmed): nothing is unescaped, so `'A12` stays `'A12`.
 	ReceiptNumber string
+	// Payee is who was paid (GLOSSARY: Payee), recorded in a Whole Book
+	// only; blank means none. Stored and read back as ReceiptNumber is:
+	// always text, only trimmed.
+	Payee string
 }
 
 // Row maps the Expense onto the Expenses column order.
@@ -79,7 +87,7 @@ func (e Expense) Row() []string {
 	return []string{
 		e.ID, e.CreatedAt, e.UpdatedAt, e.ExpenseDate, e.LoggedBy, e.PaidBy, formatAmount(e.Amount), e.Currency,
 		e.Category, e.MerchantNote, string(e.PaymentMethod), e.DriveFileID, e.DriveViewURL, e.FileHash,
-		string(e.Reimbursement), string(e.Status), e.ReceiptNumber,
+		string(e.Reimbursement), string(e.Status), e.ReceiptNumber, e.Payee,
 	}
 }
 
@@ -133,6 +141,7 @@ func parseExpense(row []string) (Expense, bool) {
 		Reimbursement: reimbursementCell(row[14]),
 		Status:        parseStatus(row[15]),
 		ReceiptNumber: cell(16),
+		Payee:         cell(17),
 	}
 	if e.PaidBy == "" {
 		e.PaidBy = e.LoggedBy

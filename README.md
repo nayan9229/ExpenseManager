@@ -426,7 +426,7 @@ notifications.
 **Expenses** tab: `ID`, `Created_At`, `Updated_At`, `Expense_Date`,
 `Logged_By`, `Paid_By`, `Amount`, `Currency`, `Category`, `Merchant_Note`,
 `Payment_Method`, `Drive_File_ID`, `Drive_View_URL`, `File_Hash`,
-`Reimbursement_Status`, `Status`, `Receipt_Number`. Written by the app; edit it
+`Reimbursement_Status`, `Status`, `Receipt_Number`, `Payee`. Written by the app; edit it
 by hand only to fix data. A delete in the app sets `Status` to `deleted` (the
 row stays). `Reimbursement_Status` is `none`, `pending` or `done`.
 `Receipt_Number` (column Q) is the number the merchant printed on the Receipt,
@@ -435,6 +435,11 @@ means none. It is set from the Scan form and the Edit screen, never by Quick
 Expense or voice. A Ledger made by an older version has no column Q: run
 **Repair** in Admin Mode once and it adds the `Receipt_Number` header; older
 rows read as having no Receipt Number.
+`Payee` (column R) is who was paid, at most 80 characters, always stored as
+text; blank means none. Only a Whole Book records it (Quick Expense, Scan and
+Edit show the field there); every Monthly Book, Family included, keeps the
+column empty. A Ledger made before Payee has no column R: **Repair** adds the
+`Payee` header, and older rows read as having no Payee.
 
 **Books** tab: `Book_Name`, `Kind`, `Drive_Folder_ID`, `Accent_Color`,
 `Visible_To_Roles`. The Household's list of Books other than Family; empty

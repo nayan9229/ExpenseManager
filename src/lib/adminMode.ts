@@ -6,6 +6,7 @@
  */
 import { isActive, type BookKind, type BootstrapReport, type Category, type Expense, type Member, type RecurringRule } from './api'
 import { daysIn, monthLabel, monthOf, type Month } from './month'
+import { normalisePayee, payeeKey } from './payee'
 import type { ExpenseDraft } from './quickExpense'
 
 /** One bar: spend against a Budget. No Budget (0) means no bar: `fraction` is null. */
@@ -143,6 +144,50 @@ export function mergeExpenses(...lists: Expense[][]): Expense[] {
   return [...byId.values()]
 }
 
+/** What one Payee (GLOSSARY) has been paid, from the Expenses given. */
+export type PayeeTotal = {
+  /** The grouping key: lowercase, surrounding and repeated spaces dropped. */
+  key: string
+  /** The most recently used spelling, spaces tidied; `NO_PAYEE` for Expenses without one. */
+  name: string
+  total: number
+  /** How many Expenses make up `total`. */
+  count: number
+  /** Newest first. */
+  expenses: Expense[]
+}
+
+/** The name Admin Mode gives Expenses without a Payee; their key is ''. */
+export const NO_PAYEE = 'No Payee'
+
+/** Newest first: the later Expense Date, then the one logged later. */
+function newestFirst(a: Expense, b: Expense): number {
+  if (a.expenseDate !== b.expenseDate) return a.expenseDate < b.expenseDate ? 1 : -1
+  return a.createdAt === b.createdAt ? 0 : a.createdAt < b.createdAt ? 1 : -1
+}
+
+/** The Payee totals of Admin Mode in a Whole Book. */
+export function payeeTotals(expenses: Expense[]): PayeeTotal[] {
+  const groups = new Map<string, Expense[]>()
+  for (const e of expenses) {
+    if (!isActive(e)) continue
+    const key = payeeKey(e.payee)
+    groups.set(key, [...(groups.get(key) ?? []), e])
+  }
+  return [...groups.entries()]
+    .map(([key, list]) => {
+      const sorted = [...list].sort(newestFirst)
+      return {
+        key,
+        name: normalisePayee(sorted[0]?.payee) ?? NO_PAYEE,
+        total: sorted.reduce((sum, e) => addRupees(sum, e.amount), 0),
+        count: sorted.length,
+        expenses: sorted,
+      }
+    })
+    .sort((a, b) => b.total - a.total || a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
+}
+
 /** What Admin Mode's body shows for one Book, month and Member filter. */
 export type AdminView = {
   /**
@@ -155,6 +200,8 @@ export type AdminView = {
   monthExpenses: Expense[]
   /** The "Due this month, not logged" card; null in a Whole Book, which has no such section. */
   due: DueRule[] | null
+  /** All-time Payee totals, narrowed by the Member filter; null in a Monthly Book, which has no Payee section. */
+  payees: PayeeTotal[] | null
 }
 
 /**
@@ -181,11 +228,16 @@ export function adminView({
 }): AdminView {
   if (kind === 'whole') {
     const all = paidByMember(expenses.filter(isActive), filter)
-    return { burn: burnRates(categories, all), monthExpenses: all.filter((e) => monthOf(e.expenseDate) === month), due: null }
+    return {
+      burn: burnRates(categories, all),
+      monthExpenses: all.filter((e) => monthOf(e.expenseDate) === month),
+      due: null,
+      payees: payeeTotals(all),
+    }
   }
   const inMonth = expenses.filter((e) => monthOf(e.expenseDate) === month)
   const shown = paidByMember(inMonth, filter)
-  return { burn: burnRates(categories, shown), monthExpenses: shown, due: dueNotLogged(recurringRules, inMonth, month) }
+  return { burn: burnRates(categories, shown), monthExpenses: shown, due: dueNotLogged(recurringRules, inMonth, month), payees: null }
 }
 
 /** The words of Admin Mode's panels that depend on the kind of Book. */

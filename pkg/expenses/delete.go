@@ -28,7 +28,7 @@ func (s Service) remove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if stored.Status == ledger.StatusDeleted {
-		httpjson.Write(w, http.StatusOK, viewOf(stored))
+		httpjson.Write(w, http.StatusOK, s.view(stored))
 		return
 	}
 	stored.Status = ledger.StatusDeleted
@@ -40,7 +40,7 @@ func (s Service) remove(w http.ResponseWriter, r *http.Request) {
 		s.writeBookError(w, r, err)
 		return
 	}
-	httpjson.Write(w, http.StatusOK, viewOf(stored))
+	httpjson.Write(w, http.StatusOK, s.view(stored))
 }
 
 // expenseColumn is the index of an Expenses header; Read pads every row to

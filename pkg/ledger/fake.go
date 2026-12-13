@@ -174,7 +174,13 @@ func (f *Fake) Update(_ context.Context, tab Tab, index int, row []string) error
 	if index < 0 || index >= len(t.Rows) {
 		return fmt.Errorf("ledger: no row %d in %s", index, tab)
 	}
-	t.Rows[index] = padRow(append([]string(nil), row...), len(Columns[tab]))
+	// Like Sheets, only the cells sent are written: a shorter row leaves
+	// the cells after it as they were.
+	next := append([]string(nil), row...)
+	if stored := t.Rows[index]; len(next) < len(stored) {
+		next = append(next, stored[len(next):]...)
+	}
+	t.Rows[index] = padRow(next, len(Columns[tab]))
 	f.Writes++
 	return nil
 }

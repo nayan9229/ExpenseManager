@@ -5,10 +5,11 @@
  * parent sees and confirms the form. Fields the model was unsure of, or
  * could not fill, are highlighted.
  */
-import { ApiError, MAX_RECEIPT_NUMBER, normaliseReceiptNumber, readJson, type Category, type PaymentMethod } from './api'
+import { ApiError, MAX_RECEIPT_NUMBER, normaliseReceiptNumber, readJson, type BookKind, type Category, type PaymentMethod } from './api'
 import { currentBook, withBook, type BookId } from './book'
 import { addDays } from './istDate'
 import { MAX_AMOUNT } from './keypad'
+import { fitPayee, payeeKey } from './payee'
 import type { ExpenseDraft } from './quickExpense'
 
 /** What the `ocr` function answers; null where the Receipt did not show it. */
@@ -53,7 +54,8 @@ export async function readReceipt(fileId: string, fetchImpl: typeof fetch = fetc
   return readJson<OcrResult>(res)
 }
 
-const sameName = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase()
+/** Names that differ only in capitals or spacing are one, as Payees are (payeeKey). */
+const sameName = (a: string, b: string) => payeeKey(a) === payeeKey(b)
 
 /**
  * The form's starting values from an OCR answer, over `base` (the blank
@@ -63,8 +65,18 @@ const sameName = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLower
  * base value and is highlighted, like a low-confidence one. The Receipt
  * No. is the exception: left blank when there is none, and highlighted only
  * when the model read one it was unsure of.
+ *
+ * `kind` is the Book's: in a Whole Book the merchant is who was paid, so
+ * it prefills the Payee and the note keeps only what was bought. A
+ * Monthly Book (the default) puts the merchant in the note, as always.
  */
-export function prefillFromOcr(result: OcrResult, base: ExpenseDraft, categories: Category[], today: string): { draft: ExpenseDraft; highlight: Highlight } {
+export function prefillFromOcr(
+  result: OcrResult,
+  base: ExpenseDraft,
+  categories: Category[],
+  today: string,
+  kind: BookKind = 'monthly',
+): { draft: ExpenseDraft; highlight: Highlight } {
   const draft: ExpenseDraft = { ...base }
   const highlight: Highlight = {}
   const unsure = (score: number) => !(score >= LOW_CONFIDENCE)
@@ -90,9 +102,16 @@ export function prefillFromOcr(result: OcrResult, base: ExpenseDraft, categories
 
   const merchant = result.merchant?.trim() ?? ''
   const items = result.lineItemSummary.trim()
-  const note = [merchant, items].filter(Boolean).join(': ').slice(0, NOTE_MAX)
-  if (note) draft.note = note
-  if (!merchant || unsure(result.confidence.merchant)) highlight.note = true
+  if (kind === 'whole') {
+    const { payee } = fitPayee(merchant)
+    if (payee) draft.payee = payee
+    if (items) draft.note = items.slice(0, NOTE_MAX)
+    if (!payee || unsure(result.confidence.merchant)) highlight.payee = true
+  } else {
+    const note = [merchant, items].filter(Boolean).join(': ').slice(0, NOTE_MAX)
+    if (note) draft.note = note
+    if (!merchant || unsure(result.confidence.merchant)) highlight.note = true
+  }
 
   // `?? null`: an answer from a server that predates the Receipt Number.
   const receiptNumber = normaliseReceiptNumber(result.receiptNumber)?.slice(0, MAX_RECEIPT_NUMBER)
