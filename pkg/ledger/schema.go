@@ -36,7 +36,7 @@ var Columns = map[Tab][]string{
 	Expenses: {
 		"ID", "Created_At", "Updated_At", "Expense_Date", "Logged_By", "Paid_By", "Amount", "Currency",
 		"Category", "Merchant_Note", "Payment_Method", "Drive_File_ID", "Drive_View_URL", "File_Hash",
-		"Reimbursement_Status", "Status", "Receipt_Number",
+		"Reimbursement_Status", "Status", "Receipt_Number", "Payee",
 	},
 	Members:        {"Member_ID", "Name", "Role", "Default_Payment_Method", "PIN_Code", "Avatar_Color"},
 	Categories:     {"Category_Name", "Icon_Emoji", "Color_Hex", "Monthly_Budget_Limit", "Visible_To_Roles"},

@@ -26,6 +26,9 @@ type UpdateRequest struct {
 	ReimbursementStatus *string  `json:"reimbursementStatus"`
 	// ReceiptNumber may be corrected on the Edit screen; blank clears it.
 	ReceiptNumber *string `json:"receiptNumber"`
+	// Payee may be changed on the Edit screen of a Whole Book; blank clears
+	// it. A Monthly Book ignores it.
+	Payee *string `json:"payee"`
 }
 
 // ValidateUpdate applies an edit to the stored Expense at time now and
@@ -76,6 +79,11 @@ func ValidateUpdate(stored ledger.Expense, req UpdateRequest, members []ledger.M
 			return ledger.Expense{}, verr
 		}
 	}
+	if req.Payee != nil {
+		if e.Payee, verr = checkPayee(*req.Payee); verr != nil {
+			return ledger.Expense{}, verr
+		}
+	}
 	e.UpdatedAt = now.In(ledger.IST).Format(time.RFC3339)
 	return e, nil
 }
@@ -100,6 +108,9 @@ func (s Service) update(w http.ResponseWriter, r *http.Request) {
 	if !ok || stored.Status == ledger.StatusDeleted {
 		writeExpenseNotFound(w)
 		return
+	}
+	if !s.keepsPayee() {
+		req.Payee = nil
 	}
 	expense, verr := ValidateUpdate(stored, req, ledger.ParseMembers(snap.Rows[ledger.Members]), ledger.ParseCategories(snap.Rows[ledger.Categories]), s.now())
 	if verr != nil {

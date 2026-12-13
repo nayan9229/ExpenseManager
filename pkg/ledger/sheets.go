@@ -46,7 +46,11 @@ var numericColumns = map[string]bool{"Amount": true, "Monthly_Budget_Limit": tru
 // Read takes nothing off: `004521` keeps its zeros, `12-2026` never becomes a
 // date, `=X` is never a formula, and `'A12` (sent with a second apostrophe
 // in front) reads back as `'A12`.
-var textColumns = map[Tab]map[int]bool{Expenses: {columnIndex(Expenses, "Receipt_Number"): true}}
+// Receipt_Number and Payee are such columns.
+var textColumns = map[Tab]map[int]bool{Expenses: {
+	columnIndex(Expenses, "Receipt_Number"): true,
+	columnIndex(Expenses, "Payee"):          true,
+}}
 
 func columnIndex(tab Tab, name string) int {
 	for i, col := range Columns[tab] {

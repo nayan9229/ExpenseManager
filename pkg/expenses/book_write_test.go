@@ -107,7 +107,7 @@ func TestAnExpenseLoggedInABookLandsInItsLedgerAlone(t *testing.T) {
 	}
 	wantRow := []string{
 		newID, "2026-10-31T09:15:00+05:30", "2026-10-31T09:15:00+05:30", "2026-10-30", "ramesh", "ramesh",
-		"45000", "INR", "Steel", "TMT bars", "Bank Transfer", "", "", "", "none", "active", "",
+		"45000", "INR", "Steel", "TMT bars", "Bank Transfer", "", "", "", "none", "active", "", "",
 	}
 	if rows := homeBuildRows(f); len(rows) != 2 || !reflect.DeepEqual(rows[1], wantRow) {
 		t.Errorf("Home Build's Expenses tab = %q\nwant home-1 then %q", rows, wantRow)

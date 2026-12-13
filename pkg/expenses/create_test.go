@@ -65,7 +65,7 @@ func TestCreatingAnExpenseAppendsOneRowAndAnswers201(t *testing.T) {
 	}
 	wantRow := []string{
 		newID, "2026-10-31T09:15:00+05:30", "2026-10-31T09:15:00+05:30", "2026-10-30", "ramesh", "ramesh",
-		"450", "INR", "Medical & Pharmacy", "medicines for Papa", "Cash", "", "", "", "none", "active", "",
+		"450", "INR", "Medical & Pharmacy", "medicines for Papa", "Cash", "", "", "", "none", "active", "", "",
 	}
 	if rows := f.ledger.Tab(ledger.Expenses).Rows; !reflect.DeepEqual(rows, [][]string{wantRow}) {
 		t.Errorf("Expenses tab = %q\nwant           %q", rows, [][]string{wantRow})
@@ -75,7 +75,7 @@ func TestCreatingAnExpenseAppendsOneRowAndAnswers201(t *testing.T) {
 		"expenseDate": "2026-10-30", "loggedBy": "ramesh", "paidBy": "ramesh", "amount": 450.0, "currency": "INR",
 		"category": "Medical & Pharmacy", "merchantNote": "medicines for Papa", "paymentMethod": "Cash",
 		"driveFileId": "", "driveViewUrl": "", "fileHash": "", "reimbursementStatus": "none", "status": "active",
-		"receiptNumber": "",
+		"receiptNumber": "", "payee": "",
 	}
 	if !reflect.DeepEqual(body, want) {
 		t.Errorf("body = %v\nwant   %v", body, want)
