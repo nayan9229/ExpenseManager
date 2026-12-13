@@ -10,15 +10,19 @@ import (
 	"github.com/nayan9229/ExpenseManager/pkg/googleerror"
 	"github.com/nayan9229/ExpenseManager/pkg/httpjson"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
+	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
 )
 
 // Explain tells a failure of the Book's own Ledger or Receipt Store that
 // happened because its Drive folder cannot be reached apart from every
 // other failure. It returns a *googleerror.BookUnreachable naming the Book
-// when Google said the folder is out of reach, or when the Book's Ledger was
-// not found and Google, asked about the folder itself, says it cannot be
-// reached (Drive may answer a search in a folder it does not show this
-// account with nothing at all). Anything else comes back as it was.
+// when Google said the folder is out of reach, or when the Book's Ledger or
+// a Receipt was not found and Google, asked about the folder itself, says it
+// cannot be reached (Drive may answer a search in a folder it does not show
+// this account with nothing at all, and a file in it as not found). Anything
+// else comes back as it was. Every handler passes a Book's Google failures
+// through it before mapping them, so a Book that cannot be reached answers
+// the same on every path.
 //
 // A dead Google Connection is never explained away: it stays
 // GOOGLE_DISCONNECTED. Family's failures are never explained either, so
@@ -30,7 +34,7 @@ func (b Book) Explain(ctx context.Context, err error) error {
 	if errors.Is(err, googleclient.ErrFolderUnreachable) {
 		return &googleerror.BookUnreachable{Book: b.Name, Err: err}
 	}
-	if errors.Is(err, ledger.ErrNotFound) {
+	if errors.Is(err, ledger.ErrNotFound) || errors.Is(err, receiptstore.ErrNotFound) {
 		checked := b.CheckFolder(ctx)
 		var unreachable *googleerror.BookUnreachable
 		if errors.Is(checked, googleclient.ErrDisconnected) || errors.As(checked, &unreachable) {

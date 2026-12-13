@@ -103,7 +103,7 @@ func (s Service) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Ledger.Update(r.Context(), ledger.Expenses, index, expense.Row()); err != nil {
-		writeLedgerError(w, err)
+		s.writeBookError(w, r, err)
 		return
 	}
 	httpjson.Write(w, http.StatusOK, viewOf(expense))

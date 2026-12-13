@@ -37,6 +37,9 @@ type Service struct {
 	FolderID string
 	// Kind is the Book's kind, which decides the prompt (PromptFor).
 	Kind ledger.BookKind
+	// Book is the Book the request was handed; its Google failures are
+	// explained by it (deps.Book.Explain).
+	Book deps.Book
 }
 
 // Request is the POST body: the Drive file ID the upload returned.
@@ -78,7 +81,7 @@ func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	Service{Store: book.Store, Ledger: book.Ledger, OCR: h.OCR, FolderID: book.FolderID, Kind: book.Kind}.serve(w, r)
+	Service{Store: book.Store, Ledger: book.Ledger, OCR: h.OCR, FolderID: book.FolderID, Kind: book.Kind, Book: book}.serve(w, r)
 }
 
 func (s Service) serve(w http.ResponseWriter, r *http.Request) {
@@ -90,6 +93,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	file, err := receiptstore.Locate(ctx, s.Store, s.FolderID, req.FileID)
+	err = s.Book.Explain(ctx, err)
 	if errors.Is(err, receiptstore.ErrNotFound) || errors.Is(err, receiptstore.ErrNotAReceipt) {
 		httpjson.WriteError(w, http.StatusUnprocessableEntity, "RECEIPT_NOT_IN_STORE", "The Receipt is not in the Receipt Store; scan it again")
 		return
@@ -108,6 +112,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	content, err := s.Store.Download(ctx, file.ID, MaxSize)
+	err = s.Book.Explain(ctx, err)
 	// Drive's size can be missing; the bytes are the truth.
 	if errors.Is(err, receiptstore.ErrTooLarge) {
 		tooLarge(w)
@@ -119,6 +124,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	snap, err := s.Ledger.Read(ctx, ledger.Categories)
+	err = s.Book.Explain(ctx, err)
 	if errors.Is(err, ledger.ErrNotFound) {
 		httpjson.WriteError(w, http.StatusNotFound, "LEDGER_NOT_FOUND", "The Ledger is missing; run Bootstrap")
 		return
