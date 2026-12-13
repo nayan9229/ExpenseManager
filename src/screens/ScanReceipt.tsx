@@ -8,6 +8,7 @@ import { RECEIPT_WAITS_FOR_RECONNECT, isGoogleDisconnected } from '../lib/google
 import { dayLabel, istToday } from '../lib/istDate'
 import { ocrFailureNotice, prefillFromOcr, readReceipt, type Highlight } from '../lib/ocr'
 import { newDraft, newExpenseId, toCreateInput, visibleCategories, type ExpenseDraft } from '../lib/quickExpense'
+import { useHeldPayees } from '../lib/payeeSuggestions'
 import { saveExpense } from '../lib/readModel'
 import { MAX_BYTES, NOT_A_RECEIPT, ReceiptRejected, receiptKind } from '../lib/receiptFile'
 import { readyReceipt, sendReceipt, type AttachedReceipt, type ReadyReceipt } from '../lib/receiptPipeline'
@@ -144,6 +145,8 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
   const [book] = useState(currentBook)
   // Its kind decides where OCR's merchant goes: the Payee in a Whole Book, the note in a Monthly Book.
   const [kind] = useState(() => bookKind(model, book))
+  // The Payees already used in the Book, read once from what the phone holds.
+  const payees = useHeldPayees(book, kind === 'whole')
   // The form owns its draft; OCR remounts it (new key) with a new start.
   const [form, setForm] = useState<{ key: number; initial: ExpenseDraft; highlight?: Highlight }>(() => ({ key: 0, initial }))
   const [stage, setStage] = useState<Stage>({ kind: 'preparing' })
@@ -302,6 +305,7 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
       onCancel={onCancel}
       receiptNumberField
       payeeField={kind === 'whole'}
+      payees={payees}
     >
       <section ref={panel} aria-label="Receipt" aria-live="polite" className="flex scroll-mt-4 flex-col gap-4 rounded-3xl border-4 border-sand bg-warm-white p-5">
         {stage.kind !== 'removed' && (
