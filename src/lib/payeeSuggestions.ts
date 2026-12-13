@@ -7,7 +7,8 @@
  */
 import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { useState } from 'react'
-import { isActive, type Expense } from './api'
+import { isActive, normalisePayee, type Expense } from './api'
+import { payeeKey } from './adminMode'
 import type { BookId } from './book'
 import { byNewest } from './quickExpense'
 import { allReadModelsKey } from './readModel'
@@ -17,12 +18,6 @@ export type CachedWindow = readonly [QueryKey, unknown]
 
 /** The most Payees offered at once. */
 export const MAX_SUGGESTIONS = 5
-
-/** Spaces trimmed and collapsed, as the Ledger keeps a Payee. */
-const tidy = (payee: string) => payee.trim().split(/\s+/).join(' ')
-
-/** Two Payees are the same one when they differ only in capitals or spacing. */
-const sameness = (payee: string) => tidy(payee).toLowerCase()
 
 /** The Expenses a cached query holds, when it is a read model; none otherwise. */
 function expensesIn(data: unknown): Expense[] {
@@ -36,7 +31,9 @@ const ofBook = (key: QueryKey, book: BookId) => key[0] === allReadModelsKey[0] &
 /**
  * Every distinct Payee on the active Expenses that `windows` (the query
  * cache's read model windows) hold for `book`, each in its most recently
- * used spelling, most recently used first. Every window of the Book counts:
+ * used spelling (spaces collapsed, as the Ledger keeps it), most recently
+ * used first. Payees are one when Admin Mode's Payee totals count them as
+ * one (`payeeKey`), so a suggestion is always a name the totals show. Every window of the Book counts:
  * its kept read model and any wider one Admin Mode has loaded; an Expense
  * held by several counts once, as its latest copy. Another Book's are
  * never looked at.
@@ -51,9 +48,9 @@ export function heldPayees(windows: readonly CachedWindow[], book: BookId): stri
   const expenses = [...latest.values()].filter(isActive).sort(byNewest)
   const seen = new Map<string, string>()
   for (const expense of expenses) {
-    const payee = expense.payee?.trim() ?? ''
+    const payee = normalisePayee(expense.payee)
     if (!payee) continue
-    const key = sameness(payee)
+    const key = payeeKey(payee)
     if (!seen.has(key)) seen.set(key, payee)
   }
   return [...seen.values()]
@@ -68,9 +65,10 @@ export function heldPayees(windows: readonly CachedWindow[], book: BookId): stri
  * can take the one already used.
  */
 export function suggestPayees(held: readonly string[], typed: string): string[] {
-  const wanted = sameness(typed)
+  const wanted = payeeKey(typed)
   if (!wanted) return []
-  return held.filter((payee) => sameness(payee).includes(wanted) && tidy(payee) !== tidy(typed)).slice(0, MAX_SUGGESTIONS)
+  const inField = normalisePayee(typed)
+  return held.filter((payee) => payeeKey(payee).includes(wanted) && normalisePayee(payee) !== inField).slice(0, MAX_SUGGESTIONS)
 }
 
 /**

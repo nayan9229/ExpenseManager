@@ -77,6 +77,12 @@ describe('heldPayees: the Payees on the Expenses the device holds for a Book', (
     expect(heldPayees(windows, HOME_BUILD)).toEqual(['SHARMA STEEL', 'Sharma Steel Traders'])
   })
 
+  test('a Payee typed by hand in the Ledger with extra spaces is offered as the Ledger keeps it, spaces collapsed', () => {
+    const windows = [kept(HOME_BUILD, [expense({ payee: 'Raju   Mistri', expenseDate: '2026-12-10' }), expense({ payee: 'raju mistri', expenseDate: '2026-12-01' })])]
+
+    expect(heldPayees(windows, HOME_BUILD)).toEqual(['Raju Mistri'])
+  })
+
   test('Expenses with no Payee, blank or from an older copy without the field, suggest nothing', () => {
     const { payee: _, ...older } = expense({})
     const windows = [kept(HOME_BUILD, [expense({ payee: '' }), expense({ payee: '   ' }), older as Expense])]
