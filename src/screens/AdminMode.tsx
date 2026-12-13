@@ -20,6 +20,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { useBookLook } from '../components/BookLook'
 import { BookSwitch } from '../components/BookSwitch'
 import { Button } from '../components/Button'
 import { OfflineQueuePanel } from '../components/OfflineQueuePanel'
@@ -27,9 +28,8 @@ import { UpdateBanner } from '../components/UpdateBanner'
 import { ApiError, runBootstrap, type Category, type Expense, type Member, type ReadModel } from '../lib/api'
 import { receiptNumberLine } from '../lib/receipts'
 import { markPaidBack, useMonthModel, usePendingReimbursements } from '../lib/adminData'
-import { currentBook, useCurrentBook } from '../lib/book'
+import { currentBook } from '../lib/book'
 import { skippedBookLines } from '../lib/bookList'
-import { bookTitle } from '../lib/bookSwitch'
 import {
   breakdown,
   burnRates,
@@ -118,15 +118,15 @@ export function AdminMode(props: Props) {
   const queue = reimbursableQueue(paidByMember(owed, filter), members)
   const due = dueNotLogged(data?.recurringRules ?? model.recurringRules, monthExpenses, month)
   const filterName = filter === null ? null : (members.find((m) => m.memberId === filter)?.name ?? 'Unknown')
-  const title = bookTitle(model, useCurrentBook())
+  const look = useBookLook()
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-10">
       <UpdateBanner />
       <header className="flex flex-col gap-2">
-        <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">{title ? `Admin Mode · ${title}` : 'Admin Mode'}</p>
+        <p className={`text-base font-semibold uppercase tracking-wide ${look.headerText}`}>{look.title ? `Admin Mode · ${look.title}` : 'Admin Mode'}</p>
         <h1 className="text-3xl font-bold leading-tight">Hello, {member.name}.</h1>
-        <BookSwitch model={model} />
+        <BookSwitch model={model} member={member} />
       </header>
 
       {/* A change refused after Save already let the Admin go (a late 409) waits here. */}
@@ -155,7 +155,7 @@ export function AdminMode(props: Props) {
           type="button"
           onClick={() => props.onQuickExpense()}
           className={
-            'flex min-h-32 flex-col items-center justify-center gap-2 rounded-3xl bg-mocha p-4 text-center text-xl font-bold text-warm-white ' +
+            `flex min-h-32 flex-col items-center justify-center gap-2 rounded-3xl ${look.primaryButton} p-4 text-center text-xl font-bold ` +
             'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform'
           }
         >

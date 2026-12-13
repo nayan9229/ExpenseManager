@@ -64,25 +64,25 @@ afterEach(() => setCurrentBook(FAMILY_BOOK))
 
 describe('the Books the switch lists', () => {
   test('are Family first, then every Book in Books tab order', () => {
-    expect(switchableBooks(familyModel)).toEqual([
+    expect(switchableBooks(familyModel, 'admin')).toEqual([
       { id: FAMILY_BOOK, name: 'Family' },
       { id: HOME_BUILD, name: 'Home Build' },
       { id: SHOP, name: 'Shop' },
     ])
-    expect(showsBookSwitch(familyModel)).toBe(true)
+    expect(showsBookSwitch(familyModel, 'admin')).toBe(true)
   })
 
   test('with no other Book there is no switch', () => {
     const alone = { ...familyModel, books: [] }
 
-    expect(switchableBooks(alone)).toEqual([{ id: FAMILY_BOOK, name: 'Family' }])
-    expect(showsBookSwitch(alone)).toBe(false)
+    expect(switchableBooks(alone, 'admin')).toEqual([{ id: FAMILY_BOOK, name: 'Family' }])
+    expect(showsBookSwitch(alone, 'admin')).toBe(false)
   })
 
   test('a read model from before Books has no switch', () => {
     const before: ReadModel = { ...familyModel, books: undefined, booksSkipped: undefined }
 
-    expect(showsBookSwitch(before)).toBe(false)
+    expect(showsBookSwitch(before, 'admin')).toBe(false)
   })
 })
 

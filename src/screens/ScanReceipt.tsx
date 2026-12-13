@@ -1,5 +1,6 @@
 import { ArrowLeft, Camera, Check, CircleAlert, CircleCheck, CircleDashed, CloudOff, FileText, ImageIcon, RefreshCw, ScanText, TriangleAlert, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useBookLook } from '../components/BookLook'
 import { Button } from '../components/Button'
 import { ExpenseForm } from '../components/ExpenseForm'
 import { ApiError, duplicateReceiptOf, type Expense, type Member, type ReadModel } from '../lib/api'
@@ -43,6 +44,7 @@ function ReceiptPicker({ onPick, onCancel }: { onPick: (file: File) => void; onC
   const camera = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
   const pdf = useRef<HTMLInputElement>(null)
+  const { primaryButton } = useBookLook()
   const [error, setError] = useState<string | null>(null)
 
   function picked(e: ChangeEvent<HTMLInputElement>) {
@@ -80,7 +82,7 @@ function ReceiptPicker({ onPick, onCancel }: { onPick: (file: File) => void; onC
         type="button"
         onClick={() => camera.current?.click()}
         className={
-          'flex min-h-48 flex-col items-center justify-center gap-4 rounded-3xl bg-mocha p-6 text-center text-2xl font-bold text-warm-white ' +
+          `flex min-h-48 flex-col items-center justify-center gap-4 rounded-3xl ${primaryButton} p-6 text-center text-2xl font-bold ` +
           'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform'
         }
       >
