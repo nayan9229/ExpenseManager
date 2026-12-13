@@ -140,7 +140,7 @@ export function SimpleMode({
         )}
       </p>
 
-      <OfflineQueuePanel items={queue} expenses={expenses} book={book} openable={switchableBooks(bookList, member.role)} />
+      <OfflineQueuePanel items={queue} expenses={expenses} book={book} openable={switchableBooks(bookList, member.role)} member={member} />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-xl font-bold">Your last five</h2>
