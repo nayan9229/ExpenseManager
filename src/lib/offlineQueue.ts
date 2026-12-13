@@ -24,6 +24,8 @@
  */
 import { ApiError, createExpense, deleteExpense, updateExpense, type CreateExpenseInput, type Expense, type ReadModel, type UpdateExpenseInput } from './api'
 import { currentBook, type BookId } from './book'
+import { UNNAMED_BOOK } from './bookList'
+import { bookRefusal, cannotOpenMessage } from './bookRefusals'
 import type { ExpenseDb, QueueError, QueueItem, QueueState, QueuedReceipt } from './db'
 import { byNewest } from './quickExpense'
 import { uploadReceipt, type PutFile } from './upload'
@@ -87,10 +89,11 @@ export function retryChoice(item: QueueItem): { label: 'Add anyway' | 'Retry'; f
  * setup guide quotes, whatever the server's wording; any other refusal
  * shows the server's message.
  */
-export const BOOK_GONE = 'This Book is no longer in the list.'
+export const BOOK_GONE = cannotOpenMessage('gone', UNNAMED_BOOK)
 
 export function refusalMessage(item: QueueItem): string {
-  if (item.lastError?.code === 'UNKNOWN_BOOK') return BOOK_GONE
+  const refusal = bookRefusal(item.lastError?.code)
+  if (refusal && !refusal.waits) return cannotOpenMessage(refusal.reason, UNNAMED_BOOK)
   return item.lastError?.message ?? 'The server refused this change.'
 }
 
@@ -152,33 +155,27 @@ export function waitingStates(items: QueueItem[]): Map<string, QueueState> {
  * Whether a failure may pass by itself: no answer at all, a server or
  * Google hiccup (5xx), or too many requests (429). Any other 4xx is a
  * definite answer that sending again will not change, except a Book that
- * cannot be opened for now (BOOK_WAITS): the Admin fixes the folder or the
- * row's kind, and the item goes through by itself.
+ * cannot be opened for now (a Book refusal that waits, bookRefusals.ts):
+ * the Admin fixes the folder or the row's kind, and the item goes through
+ * by itself.
  */
 export function isTransient(err: unknown): boolean {
   if (!(err instanceof ApiError)) return true
-  return err.status >= 500 || err.status === 429 || err.status === 408 || BOOK_WAITS.has(err.code)
+  return err.status >= 500 || err.status === 429 || err.status === 408 || bookRefusal(err.code)?.waits === true
 }
-
-/**
- * Answers about the item's Book, not about the item, that keep it waiting
- * like a network failure (spec "Offline and Sync"): the Google Connection
- * cannot reach the Book's folder (502), or the row's kind no longer
- * matches the Book's Ledger (409).
- */
-const BOOK_WAITS = new Set(['BOOK_UNREACHABLE', 'BOOK_KIND_MISMATCH'])
 
 /**
  * The oldest pending item whose Expense has nothing older that needs
  * attention: one refused item holds back only the later changes to the
- * same Expense, never the rest of the queue. Items of a `resting` Book
- * (one that cannot be opened for now) wait for the next run.
+ * same Expense, never the rest of the queue. Items of a Book in
+ * `heldBackBooks` (one whose item failed in a way that may pass, this run)
+ * wait for the next run.
  */
-function nextToSend(items: QueueItem[], resting: ReadonlySet<BookId>): QueueItem | undefined {
+function nextToSend(items: QueueItem[], heldBackBooks: ReadonlySet<BookId>): QueueItem | undefined {
   const held = new Set<string>()
   for (const item of items) {
     if (item.state === 'needs-attention') held.add(item.expenseId)
-    else if (!held.has(item.expenseId) && !resting.has(item.book)) return item
+    else if (!held.has(item.expenseId) && !heldBackBooks.has(item.book)) return item
   }
   return undefined
 }
@@ -382,11 +379,11 @@ export class OfflineQueue {
     let unpaired = false
     // Books whose item failed in a way that may pass, in this run: their
     // items wait, every other Book's are still sent.
-    const resting = new Set<BookId>()
+    const heldBackBooks = new Set<BookId>()
     // The fewest failed tries of an item that waits: when to look again.
     let tryAgainAfter: number | undefined
     for (;;) {
-      const next = nextToSend(await this.items(), resting)
+      const next = nextToSend(await this.items(), heldBackBooks)
       if (!next || next.seq === undefined) break
       const outcome = await this.send(next)
       if (this.watched.has(next.seq)) this.outcomes.set(next.seq, outcome)
@@ -413,7 +410,7 @@ export class OfflineQueue {
       await this.db.queue.update(next.seq, { attempts, lastError: outcome.error })
       tryAgainAfter = Math.min(tryAgainAfter ?? attempts, attempts)
       if (outcome.error.status === 0 && this.isOffline()) break
-      resting.add(next.book)
+      heldBackBooks.add(next.book)
     }
     if (tryAgainAfter !== undefined && !unpaired) this.retryLater(retryDelay(tryAgainAfter), () => void this.sync())
     return { synced, remaining: await this.db.queue.count(), unpaired }
