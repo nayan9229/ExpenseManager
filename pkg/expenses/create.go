@@ -137,7 +137,7 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "The body must be a JSON Expense")
 		return
 	}
-	snap, err := s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Members, ledger.Categories)
+	snap, err := s.writeSnapshot(r)
 	if err != nil {
 		writeLedgerError(w, err)
 		return
