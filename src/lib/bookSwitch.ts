@@ -6,7 +6,7 @@
  * switch to; the switch shows only when it lists more than one.
  */
 import type { QueryClient } from '@tanstack/react-query'
-import { ApiError, type ReadModel, type Role } from './api'
+import { ApiError, type Book, type ReadModel, type Role } from './api'
 import { FAMILY_BOOK, currentBook, setCurrentBook, type BookId } from './book'
 import { BookCannotOpen, bookRefused } from './bookCannotOpen'
 import { booksOf } from './bookList'
@@ -20,14 +20,25 @@ export type BookChoice = { id: BookId; name: string }
 /** Family's entry in the switch. */
 export const FAMILY_CHOICE: BookChoice = { id: FAMILY_BOOK, name: 'Family' }
 
-/** The Books the switch lists: Family first, then every Book in `Books` tab order. */
-export function switchableBooks(model: Pick<ReadModel, 'books'>): BookChoice[] {
-  return [FAMILY_CHOICE, ...booksOf(model).map(({ id, name }) => ({ id, name }))]
+/**
+ * Whether a Member with `role` may open `book`: its Roles are `all` or name
+ * that Role, read as a Category's are. Family is open to every Role.
+ */
+function mayOpen(book: Pick<Book, 'roles'>, role: Role): boolean {
+  return book.roles.includes('all') || book.roles.includes(role)
 }
 
-/** Whether the header shows the switch: only when there is another Book to switch to. */
-export function showsBookSwitch(model: Pick<ReadModel, 'books'>): boolean {
-  return switchableBooks(model).length > 1
+/**
+ * The Books the switch lists for a Member with `role`: Family first, then
+ * every Book whose Roles include `role`, in `Books` tab order.
+ */
+export function switchableBooks(model: Pick<ReadModel, 'books'>, role: Role): BookChoice[] {
+  return [FAMILY_CHOICE, ...booksOf(model).filter((b) => mayOpen(b, role)).map(({ id, name }) => ({ id, name }))]
+}
+
+/** Whether the header shows the switch: only when `role` may open another Book. */
+export function showsBookSwitch(model: Pick<ReadModel, 'books'>, role: Role): boolean {
+  return switchableBooks(model, role).length > 1
 }
 
 /**

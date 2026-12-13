@@ -1,5 +1,6 @@
 import { ArrowLeft, Camera, Check, CircleAlert, CircleCheck, CircleDashed, CloudOff, FileText, ImageIcon, RefreshCw, ScanText, TriangleAlert, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useBookLook } from '../components/BookLook'
 import { Button } from '../components/Button'
 import { ExpenseForm } from '../components/ExpenseForm'
 import { ApiError, duplicateReceiptOf, type Expense, type Member, type ReadModel } from '../lib/api'
@@ -10,6 +11,7 @@ import { newDraft, newExpenseId, toCreateInput, visibleCategories, type ExpenseD
 import { saveExpense } from '../lib/readModel'
 import { MAX_BYTES, NOT_A_RECEIPT, ReceiptRejected, receiptKind } from '../lib/receiptFile'
 import { readyReceipt, sendReceipt, type AttachedReceipt, type ReadyReceipt } from '../lib/receiptPipeline'
+import { currentBook } from '../lib/book'
 import type { QueuedReceipt } from '../lib/db'
 import { browserIsOffline, isTransient } from '../lib/offlineQueue'
 import { formatRupees } from '../lib/rupees'
@@ -43,6 +45,7 @@ function ReceiptPicker({ onPick, onCancel }: { onPick: (file: File) => void; onC
   const camera = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
   const pdf = useRef<HTMLInputElement>(null)
+  const { primaryButton } = useBookLook()
   const [error, setError] = useState<string | null>(null)
 
   function picked(e: ChangeEvent<HTMLInputElement>) {
@@ -80,7 +83,7 @@ function ReceiptPicker({ onPick, onCancel }: { onPick: (file: File) => void; onC
         type="button"
         onClick={() => camera.current?.click()}
         className={
-          'flex min-h-48 flex-col items-center justify-center gap-4 rounded-3xl bg-mocha p-6 text-center text-2xl font-bold text-warm-white ' +
+          `flex min-h-48 flex-col items-center justify-center gap-4 rounded-3xl ${primaryButton} p-6 text-center text-2xl font-bold ` +
           'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform'
         }
       >
@@ -135,6 +138,9 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
   const [today] = useState(() => istToday())
   const [id] = useState(() => newExpenseId())
   const [initial] = useState(() => newDraft(member, today))
+  // The Book the screen opened in: the upload, OCR and the save all act on
+  // it, even if another Book is opened while they run.
+  const [book] = useState(currentBook)
   // The form owns its draft; OCR remounts it (new key) with a new start.
   const [form, setForm] = useState<{ key: number; initial: ExpenseDraft; highlight?: Highlight }>(() => ({ key: 0, initial }))
   const [stage, setStage] = useState<Stage>({ kind: 'preparing' })
@@ -171,6 +177,7 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
         setStage({ kind: 'uploading', fraction: 0 })
         const receipt = await sendReceipt(ready.current, id, initial.expenseDate, {
           onProgress: (fraction) => setStage({ kind: 'uploading', fraction }),
+          book,
         })
         setStage({ kind: 'attached', receipt, reading: { kind: 'reading' } })
         // Not awaited: Save needs the Receipt, never the OCR answer.
@@ -190,7 +197,7 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
     async function read(receipt: AttachedReceipt) {
       let reading: Reading
       try {
-        const result = await readReceipt(receipt.fileId)
+        const result = await readReceipt(receipt.fileId, fetch, book)
         const { draft, highlight } = prefillFromOcr(result, initial, visibleCategories(categories, role), today)
         if (edited.current) {
           reading = { kind: 'offered', draft, highlight }
@@ -203,7 +210,7 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
       }
       setStage((s) => (s.kind === 'attached' && s.receipt === receipt ? { ...s, reading } : s))
     }
-  }, [file, id, initial, categories, role, today])
+  }, [file, id, initial, categories, role, today, book])
 
   useEffect(() => {
     // Once per picked file, StrictMode's second effect run included.
@@ -248,7 +255,7 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
       const input = { ...toCreateInput(draft, member.memberId, id), ...(force ? { force: true } : {}) }
       const { expense } = await saveExpense(
         receipt ? { ...input, driveFileId: receipt.fileId, fileHash: receipt.fileHash } : input,
-        kept ? { receipt: kept } : {},
+        kept ? { receipt: kept, book } : { book },
       )
       onSaved(expense)
     } catch (err) {

@@ -262,6 +262,27 @@ func (s Service) snapshot(r *http.Request) (ledger.Snapshot, error) {
 	return snap, nil
 }
 
+// writeSnapshot reads what a create or an edit is checked against: the
+// Book's Expenses and Categories, and the Household's Members. Family's is
+// one read of its Ledger, as before Books. Any other Book's Members come
+// from the Family Ledger, in one more read after its own; its Ledger has
+// no Members tab.
+func (s Service) writeSnapshot(r *http.Request) (ledger.Snapshot, error) {
+	if s.Book.IsFamily() {
+		return s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Members, ledger.Categories)
+	}
+	snap, err := s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Categories)
+	if err != nil {
+		return ledger.Snapshot{}, err
+	}
+	household, err := s.Book.FamilyLedger.Read(r.Context(), ledger.Members)
+	if err != nil {
+		return ledger.Snapshot{}, err
+	}
+	snap.Rows[ledger.Members] = household.Rows[ledger.Members]
+	return snap, nil
+}
+
 // pinHash is what the client compares a typed PIN against; nil when no PIN
 // is set so the client knows not to ask.
 func pinHash(memberID, pin string) *string {

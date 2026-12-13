@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { useBookLook } from './BookLook'
 
 type Variant = 'primary' | 'secondary' | 'danger'
 
@@ -18,19 +19,20 @@ const base =
   'active:scale-[0.98] transition-transform ' +
   'disabled:opacity-50 disabled:active:scale-100'
 
-const variants: Record<Variant, string> = {
-  primary: 'bg-mocha text-warm-white',
+const variants: Record<Exclude<Variant, 'primary'>, string> = {
   secondary: 'bg-sand text-mocha',
   danger: 'bg-terracotta text-warm-white',
 }
 
 /**
  * The one button primitive. At least 56px tall and wide, labelled, with an
- * icon, so it reads at arm's length on a phone.
+ * icon, so it reads at arm's length on a phone. A primary button takes the
+ * open Book's accent (Family's stays mocha).
  */
 export function Button({ icon: Icon, children, variant = 'primary', className = '', type = 'button', ...rest }: ButtonProps) {
+  const { primaryButton } = useBookLook()
   return (
-    <button type={type} className={`${base} ${variants[variant]} ${className}`} {...rest}>
+    <button type={type} className={`${base} ${variant === 'primary' ? primaryButton : variants[variant]} ${className}`} {...rest}>
       <Icon aria-hidden="true" className="size-7 shrink-0" strokeWidth={2.25} />
       <span>{children}</span>
     </button>

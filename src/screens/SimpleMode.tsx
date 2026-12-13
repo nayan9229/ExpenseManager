@@ -1,5 +1,6 @@
 import { Camera, Check, CircleCheck, Download, Keyboard, Pencil, Trash2, Unplug, Users } from 'lucide-react'
 import { useState } from 'react'
+import { useBookLook } from '../components/BookLook'
 import { BookSwitch } from '../components/BookSwitch'
 import { Button } from '../components/Button'
 import { UpdateBanner } from '../components/UpdateBanner'
@@ -10,7 +11,7 @@ import { ReceiptThumb } from '../components/ReceiptThumb'
 import { VoiceEntry, type VoiceResult } from '../components/VoiceEntry'
 import type { Category, Expense, Member, ReadModel } from '../lib/api'
 import { useCurrentBook } from '../lib/book'
-import { bookTitle } from '../lib/bookSwitch'
+import { bookKind } from '../lib/bookList'
 import { receiptNumberLine } from '../lib/receipts'
 import { dismissInstallHint, installHintDismissed } from '../lib/device'
 import { canEdit } from '../lib/editExpense'
@@ -66,19 +67,20 @@ export function SimpleMode({
   onEdit,
   onSwitch,
 }: Props) {
+  const voiceKind = bookKind(bookList, useCurrentBook())
   const today = istToday()
   const mine = lastFive(expenses, member.memberId)
   const queue = useOfflineQueue()
   const waiting = waitingStates(queue)
   const googleDisconnected = lastHeardDisconnected(loadError, queue)
   const [viewing, setViewing] = useState<Expense | null>(null)
-  const title = bookTitle(bookList, useCurrentBook())
+  const look = useBookLook()
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-10">
       <UpdateBanner />
       <header className="flex flex-col gap-2">
-        <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">{title ?? 'Family Expenses'}</p>
+        <p className={`text-base font-semibold uppercase tracking-wide ${look.headerText}`}>{look.title ?? 'Family Expenses'}</p>
         <h1 className="text-3xl font-bold leading-tight">Hello, {member.name}.</h1>
         <BookSwitch model={bookList} member={member} />
       </header>
@@ -96,7 +98,7 @@ export function SimpleMode({
           type="button"
           onClick={onScanReceipt}
           className={
-            'flex min-h-40 flex-col items-center justify-center gap-3 rounded-3xl bg-mocha p-4 text-center text-xl font-bold text-warm-white ' +
+            `flex min-h-40 flex-col items-center justify-center gap-3 rounded-3xl ${look.primaryButton} p-4 text-center text-xl font-bold ` +
             'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform'
           }
         >
@@ -107,7 +109,7 @@ export function SimpleMode({
           type="button"
           onClick={onQuickExpense}
           className={
-            'flex min-h-40 flex-col items-center justify-center gap-3 rounded-3xl bg-mocha p-4 text-center text-xl font-bold text-warm-white ' +
+            `flex min-h-40 flex-col items-center justify-center gap-3 rounded-3xl ${look.primaryButton} p-4 text-center text-xl font-bold ` +
             'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform'
           }
         >
@@ -116,7 +118,7 @@ export function SimpleMode({
         </button>
       </div>
 
-      <VoiceEntry member={member} categories={categories} onResult={onVoice} />
+      <VoiceEntry member={member} categories={categories} kind={voiceKind} onResult={onVoice} />
 
       <InstallHint />
 

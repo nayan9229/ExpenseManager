@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { ExpenseForm } from '../components/ExpenseForm'
 import { ApiError, type Expense, type Member, type ReadModel } from '../lib/api'
+import { currentBook } from '../lib/book'
 import { istToday } from '../lib/istDate'
 import { newDraft, newExpenseId, toCreateInput, type ExpenseDraft } from '../lib/quickExpense'
 import { saveExpense } from '../lib/readModel'
@@ -26,6 +27,8 @@ type Props = {
 export function QuickExpense({ member, model, prefill, notice, onSaved, onCancel, onUnpaired }: Props) {
   const [today] = useState(() => istToday())
   const [id] = useState(() => newExpenseId())
+  // The Book the screen opened in is the one the Expense is saved in.
+  const [book] = useState(currentBook)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -33,7 +36,7 @@ export function QuickExpense({ member, model, prefill, notice, onSaved, onCancel
     setBusy(true)
     setError(null)
     try {
-      const { expense } = await saveExpense(toCreateInput(draft, member.memberId, id))
+      const { expense } = await saveExpense(toCreateInput(draft, member.memberId, id), { book })
       onSaved(expense)
     } catch (err) {
       setBusy(false)

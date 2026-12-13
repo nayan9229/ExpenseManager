@@ -1,10 +1,11 @@
 /**
- * Admin Mode's numbers, computed on the device from the Expenses of the
- * selected month (spec: "Burn Rate and totals are computed client-side").
- * Pure functions, so the dashboard only lays them out.
+ * Admin Mode's numbers, computed on the device (spec: "Burn Rate and totals
+ * are computed client-side"): from the selected month's Expenses in a
+ * Monthly Book, from the whole Ledger in a Whole Book (ADR-0005). Pure
+ * functions, so the dashboard only lays them out.
  */
-import { isActive, type BootstrapReport, type Category, type Expense, type Member, type RecurringRule } from './api'
-import { daysIn, monthOf, type Month } from './month'
+import { isActive, type BookKind, type BootstrapReport, type Category, type Expense, type Member, type RecurringRule } from './api'
+import { daysIn, monthLabel, monthOf, type Month } from './month'
 import type { ExpenseDraft } from './quickExpense'
 
 /** One bar: spend against a Budget. No Budget (0) means no bar: `fraction` is null. */
@@ -140,6 +141,90 @@ export function mergeExpenses(...lists: Expense[][]): Expense[] {
     if (!seen || e.updatedAt > seen.updatedAt) byId.set(e.id, e)
   }
   return [...byId.values()]
+}
+
+/** What Admin Mode's body shows for one Book, month and Member filter. */
+export type AdminView = {
+  /**
+   * The Burn Rate (GLOSSARY), narrowed by the Member filter: the month's
+   * spend against monthly Budgets in a Monthly Book; everything ever spent
+   * against whole-life Budgets in a Whole Book.
+   */
+  burn: BurnRates
+  /** The month's Expenses, narrowed by the Member filter: the month browsing list. */
+  monthExpenses: Expense[]
+  /** The "Due this month, not logged" card; null in a Whole Book, which has no such section. */
+  due: DueRule[] | null
+}
+
+/**
+ * Admin Mode's numbers for a Book of `kind`. `expenses` is what was read
+ * for it: the month's read model in a Monthly Book, the whole Ledger in a
+ * Whole Book. `filter` is the Member filter (Paid By; null is everyone).
+ * "Due this month" looks at the whole Household, since a Rule is logged by
+ * whoever pays it.
+ */
+export function adminView({
+  kind,
+  expenses,
+  categories,
+  recurringRules,
+  month,
+  filter,
+}: {
+  kind: BookKind
+  expenses: Expense[]
+  categories: Category[]
+  recurringRules: RecurringRule[]
+  month: Month
+  filter: string | null
+}): AdminView {
+  if (kind === 'whole') {
+    const all = paidByMember(expenses.filter(isActive), filter)
+    return { burn: burnRates(categories, all), monthExpenses: all.filter((e) => monthOf(e.expenseDate) === month), due: null }
+  }
+  const inMonth = expenses.filter((e) => monthOf(e.expenseDate) === month)
+  const shown = paidByMember(inMonth, filter)
+  return { burn: burnRates(categories, shown), monthExpenses: shown, due: dueNotLogged(recurringRules, inMonth, month) }
+}
+
+/** The words of Admin Mode's panels that depend on the kind of Book. */
+export type AdminWords = {
+  /** The Burn Rate panel's title. */
+  spentTitle: string
+  /** The Category breakdown with nothing in it. */
+  nothingSpent: string
+  /** The month browsing list with nothing in it. */
+  noExpensesInMonth: string
+  /** While what Admin Mode reads first loads. */
+  loading: string
+  /** Before the server's message, when that read fails. */
+  couldNotLoad: string
+}
+
+/**
+ * Admin Mode's words for a Book of `kind`, with `who` the Member filter's
+ * name (null for everyone). A Monthly Book keeps the words Admin Mode has
+ * always had; a Whole Book's panels cover everything spent so far, so none
+ * of them says "this month".
+ */
+export function adminWords(kind: BookKind, who: string | null, month: Month): AdminWords {
+  if (kind === 'whole') {
+    return {
+      spentTitle: who ? `Spent by ${who} so far` : 'Spent so far',
+      nothingSpent: who ? `${who} paid for nothing yet.` : 'Nothing spent yet.',
+      noExpensesInMonth: `No Expenses in ${monthLabel(month)}.`,
+      loading: 'Loading every Expense…',
+      couldNotLoad: 'Could not load the Ledger',
+    }
+  }
+  return {
+    spentTitle: who ? `Spent by ${who}` : 'Household this month',
+    nothingSpent: who ? `${who} paid for nothing this month.` : 'Nothing spent this month yet.',
+    noExpensesInMonth: 'No Expenses this month.',
+    loading: `Loading ${monthLabel(month)}…`,
+    couldNotLoad: `Could not load ${monthLabel(month)}`,
+  }
 }
 
 /** A Recurring Rule not yet logged in the month, and the day it falls due. */
