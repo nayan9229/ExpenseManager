@@ -1,16 +1,22 @@
 import { useQuery } from '@tanstack/react-query'
-import { CircleDashed, RefreshCw, Smartphone, TriangleAlert, X } from 'lucide-react'
+import { RotateCw, Smartphone, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { encode } from 'uqr'
 import { Button } from '../components/Button'
+import { Notice, Page, Sheet, Spinner, useModalFocus } from '../components/ui'
 import { ApiError, getPairToken } from '../lib/api'
 import { countdown, formatPairCode } from '../lib/pairing'
+import { PlainHeader } from './Gatekeeper'
 
 /**
  * The Admin's pairing modal (user story 2): the QR link and the Pair Code
  * for the device being paired, how long the code still works, Refresh, and
  * the install-first hint. A new code is fetched by itself when the shown one
  * runs out. Rendered over Admin Mode, so the Admin lock closes it too.
+ *
+ * Pairing belongs to the Household, not to the open Book, so the head is
+ * neutral. The QR code and the Pair Code sit together on one leaf, the
+ * thing the other phone looks at.
  */
 export function PairDevice({ onClose, onUnpaired }: { onClose: () => void; onUnpaired: () => void }) {
   const token = useQuery({
@@ -40,19 +46,8 @@ export function PairDevice({ onClose, onUnpaired }: { onClose: () => void; onUnp
   }, [expiredAt, refetch])
 
   const dialog = useRef<HTMLDivElement>(null)
-  const close = useRef(onClose)
-  close.current = onClose
-  useEffect(() => {
-    dialog.current?.focus()
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close.current()
-    document.addEventListener('keydown', onKey)
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = overflow
-    }
-  }, [])
+  // Focus moves in (to Close), Tab stays inside, Escape closes, focus goes back to Pair a device.
+  useModalFocus(dialog, onClose)
 
   return (
     <div
@@ -61,63 +56,63 @@ export function PairDevice({ onClose, onUnpaired }: { onClose: () => void; onUnp
       role="dialog"
       aria-modal="true"
       aria-labelledby="pair-title"
-      className="fixed inset-0 z-50 overflow-y-auto bg-warm-white outline-none"
+      className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-warm-white outline-none"
     >
-      <div className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-5 py-6">
-        <header className="flex items-start justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">Admin</p>
-            <h1 id="pair-title" className="text-2xl font-bold leading-tight">
-              Pair a device
-            </h1>
-          </div>
-          <Button icon={X} variant="secondary" onClick={onClose}>
-            Close
-          </Button>
-        </header>
+      <Page as="div">
+        <PlainHeader
+          kicker="Admin"
+          size="form"
+          title={<span id="pair-title">Pair a device</span>}
+          trailing={
+            <Button icon={X} variant="secondary" onClick={onClose} className="shrink-0">
+              Close
+            </Button>
+          }
+        />
 
-        <p className="flex items-center gap-3 rounded-2xl bg-sand px-4 py-3 text-lg font-bold">
-          <Smartphone aria-hidden="true" className="size-7 shrink-0 text-olive-sage" />
-          Install the app first, then pair inside it.
-        </p>
+        <Notice tone="info" icon={Smartphone} boxed>
+          <span className="font-semibold text-ink-deep">Install the app first, then pair inside it.</span>
+        </Notice>
 
-        {token.data ? (
-          <>
-            <QrCodeImage value={token.data.url} />
-            <div className="flex flex-col items-center gap-2">
-              <p className="text-base font-semibold">Pair Code</p>
-              <p
-                aria-label={`Pair Code ${token.data.pairCode.split('').join(' ')}`}
-                className="select-all whitespace-nowrap font-mono text-5xl font-bold tracking-wider min-[400px]:text-6xl"
-              >
-                {formatPairCode(token.data.pairCode)}
-              </p>
-              <p role="timer" aria-live="off" className="text-xl">
-                {left && !left.expired ? (
-                  <>
-                    Works for <strong className="tabular-nums">{left.label}</strong> more
-                  </>
-                ) : (
-                  'Getting a new code…'
-                )}
-              </p>
-            </div>
-          </>
-        ) : token.isError && !unpaired ? (
-          <p role="alert" className="flex items-start gap-3 text-xl text-terracotta">
-            <TriangleAlert aria-hidden="true" className="mt-1 size-8 shrink-0" />
-            Could not get a Pair Code. Check the connection and try again.
-          </p>
-        ) : (
-          <p aria-live="polite" className="flex items-center justify-center gap-3 py-16 text-xl">
-            <CircleDashed aria-hidden="true" className="size-8 shrink-0 animate-spin text-brass" />
-            Getting a Pair Code…
-          </p>
-        )}
+        <Sheet className="flex flex-col items-center gap-5 py-6">
+          {token.data ? (
+            <>
+              <QrCodeImage value={token.data.url} />
+              <div className="flex w-full flex-col items-center gap-1.5 border-t border-sand pt-5">
+                <p className="text-base font-semibold tracking-[0.08em] text-ink-soft uppercase">Pair Code</p>
+                <p
+                  aria-label={`Pair Code ${token.data.pairCode.split('').join(' ')}`}
+                  className="font-mono text-[2.6rem] leading-tight font-bold tracking-[0.06em] whitespace-nowrap text-ink-deep select-all min-[400px]:text-5xl"
+                >
+                  {formatPairCode(token.data.pairCode)}
+                </p>
+                <p role="timer" aria-live="off" className="text-lg text-ink-soft">
+                  {left && !left.expired ? (
+                    <>
+                      Works for <strong className="font-semibold text-ink-deep tabular-nums">{left.label}</strong> more
+                    </>
+                  ) : (
+                    'Getting a new code…'
+                  )}
+                </p>
+              </div>
+            </>
+          ) : token.isError && !unpaired ? (
+            <Notice role="alert" tone="alert" className="w-full py-10">
+              Could not get a Pair Code. Check the connection and try again.
+            </Notice>
+          ) : (
+            <p aria-live="polite" className="flex min-h-[240px] items-center justify-center gap-3 text-lg">
+              <Spinner />
+              Getting a Pair Code…
+            </p>
+          )}
+        </Sheet>
 
         <Button
-          icon={token.isFetching ? CircleDashed : RefreshCw}
+          icon={RotateCw}
           variant="secondary"
+          busy={token.isFetching}
           disabled={token.isFetching}
           onClick={() => void token.refetch()}
           className="w-full"
@@ -126,11 +121,11 @@ export function PairDevice({ onClose, onUnpaired }: { onClose: () => void; onUnp
         </Button>
 
         <p className="text-lg">
-          <strong>iPhone:</strong> add the app to the Home Screen (Share, then Add to Home Screen), open it, and type the
-          code. <strong>Android:</strong> scan the QR code with the camera, or type the code. The code works on any number
-          of devices until it runs out.
+          <strong className="text-ink-deep">iPhone:</strong> add the app to the Home Screen (Share, then Add to Home Screen), open it, and
+          type the code. <strong className="text-ink-deep">Android:</strong> scan the QR code with the camera, or type the code. The code
+          works on any number of devices until it runs out.
         </p>
-      </div>
+      </Page>
     </div>
   )
 }
@@ -148,7 +143,7 @@ function useNow(): number {
 /**
  * The QR link as an SVG drawn from uqr's module matrix (no canvas, no
  * network). Mocha on Warm White with the standard four-module quiet zone;
- * crisp at any size.
+ * crisp at any size, and never wider than 240px.
  */
 function QrCodeImage({ value }: { value: string }) {
   const { size, path } = useMemo(() => {
@@ -167,7 +162,7 @@ function QrCodeImage({ value }: { value: string }) {
       aria-label="QR code that opens the app and pairs it"
       viewBox={`0 0 ${size} ${size}`}
       shapeRendering="crispEdges"
-      className="mx-auto aspect-square w-full max-w-60 rounded-2xl bg-warm-white"
+      className="aspect-square w-full max-w-[240px] rounded-control bg-warm-white"
     >
       <rect width={size} height={size} className="fill-warm-white" />
       <path d={path} className="fill-mocha" />

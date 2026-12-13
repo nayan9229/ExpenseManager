@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, CircleAlert, Delete, ScanEye, TriangleAlert, Wallet } from 'lucide-react'
+import { ArrowLeft, Check, CircleAlert, Delete, ScanEye, Wallet } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
 import { MAX_RECEIPT_NUMBER, PAYMENT_METHODS, type Category, type Expense, type Member, type ReimbursementStatus } from '../lib/api'
 import { addDays, dayLabel } from '../lib/istDate'
@@ -7,6 +7,7 @@ import { suggestPayees } from '../lib/payeeSuggestions'
 import { draftProblem, findDuplicate, visibleCategories, type ExpenseDraft } from '../lib/quickExpense'
 import { formatRupees } from '../lib/rupees'
 import { Button } from './Button'
+import { Amount, Chip, Label, Notice, Page, PageHeader, Row, Rows, Sheet, Tag, inputClass } from './ui'
 
 const DIGITS: Digit[] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
 const ADDS = [50, 100, 500] as const
@@ -15,6 +16,8 @@ const REIMBURSEMENTS: { value: ReimbursementStatus; label: string }[] = [
   { value: 'pending', label: 'To be paid back' },
   { value: 'done', label: 'Paid back' },
 ]
+
+const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ')
 
 export type ExpenseFormProps = {
   /** Screen title, e.g. "Quick Expense" or "Edit Expense". */
@@ -75,21 +78,24 @@ export type ExpenseFormProps = {
   payees?: readonly string[]
 }
 
-/** "Check this" beside a highlighted field's title. */
+/** "Please check" beside a highlighted field's title: brass, like the outline round the field. */
 function CheckThis() {
   return (
-    <span className="inline-flex items-center gap-1.5 text-base font-semibold">
-      <ScanEye aria-hidden="true" className="size-5 shrink-0 text-brass" />
+    <Tag tone="brass" icon={ScanEye}>
       Please check
-    </span>
+    </Tag>
   )
 }
+
+/** A form part's title row: the title, and "Please check" when OCR was unsure of it. */
+const titleRow = 'flex flex-wrap items-center gap-x-3 gap-y-1.5 text-lg font-semibold text-ink-deep'
+const optional = <span className="font-normal text-ink-soft">(optional)</span>
 
 /**
  * The Payee input: optional, free text, checked against MAX_PAYEE by
  * `draftProblem` on Save. Under it, the Payees already used in the Book
- * that match what is typed (`suggestPayees`); tapping one puts it in the
- * field, spelled as it was last used.
+ * that match what is typed (`suggestPayees`), as ruled rows; tapping one
+ * puts it in the field, spelled as it was last used.
  */
 function PayeeField({
   id,
@@ -107,7 +113,7 @@ function PayeeField({
   const suggestions = suggestPayees(payees, value)
   return (
     <>
-      <label htmlFor={id} className="text-lg font-semibold">
+      <label htmlFor={id} className={titleRow}>
         {title}
       </label>
       <input
@@ -119,22 +125,18 @@ function PayeeField({
         enterKeyHint="done"
         placeholder="Who was paid, e.g. Sharma Steel"
         onChange={(e) => onChange(e.target.value)}
-        className="min-h-touch w-full rounded-2xl border-2 border-mocha bg-warm-white px-4 text-xl outline-none focus-visible:ring-4 focus-visible:ring-olive-sage"
+        className={inputClass}
       />
       {suggestions.length > 0 && (
-        <ul aria-label="Payees used before" className="flex flex-wrap gap-3">
-          {suggestions.map((payee) => (
-            <li key={payee}>
-              <button
-                type="button"
-                onClick={() => onChange(payee)}
-                className="inline-flex min-h-touch items-center rounded-full bg-sand px-5 text-lg font-semibold text-mocha outline-none transition-transform focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98]"
-              >
-                {payee}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <Sheet pad={false} className="-mt-1">
+          <Rows aria-label="Payees used before">
+            {suggestions.map((payee) => (
+              <Row key={payee} onClick={() => onChange(payee)} className="text-lg font-semibold text-ink-deep">
+                <span className="min-w-0 flex-1 truncate">{payee}</span>
+              </Row>
+            ))}
+          </Rows>
+        </Sheet>
       )}
     </>
   )
@@ -146,12 +148,25 @@ function onDay(date: string, today: string): string {
   return /^(Today|Yesterday|Tomorrow)$/.test(label) ? label.toLowerCase() : `on ${label}`
 }
 
+/** The Back button beside a form's title: compact, so the title keeps one line on a phone. */
+export const backClass = 'shrink-0 gap-2! px-3.5!'
+
+/** A key of the amount keypad: a quiet wash tile, at least 56px, that answers a press. */
+const keyClass =
+  'focus-ring press flex h-16 min-w-touch items-center justify-center rounded-control bg-wash text-[1.6rem] font-semibold text-ink-deep select-none ' +
+  'hover:bg-sand/70 active:bg-sand'
+
 /**
  * The Expense form (spec "Simple Mode", Quick Expense): oversized keypad,
  * Category grid filtered by Role, Payment Method chips, Today / Yesterday /
  * date picker, note, "I paid from my own pocket", Save. Every control is at
  * least 56px. It owns the draft and hands it to `onSubmit`; saving is the
  * caller's job, so the same form serves create, edit, Receipt and voice.
+ *
+ * The head names the open Book (its ribbon and name), so nobody logs into
+ * the wrong one. Save, with the lines that answer it (the error, the
+ * duplicate question), stays at the foot of the screen while the form
+ * scrolls, so it is never lost at the end of a long form.
  */
 export function ExpenseForm({
   heading,
@@ -181,7 +196,7 @@ export function ExpenseForm({
   const [attempted, setAttempted] = useState(false)
   const [duplicateAccepted, setDuplicateAccepted] = useState(false)
   const [changed, setChanged] = useState<Partial<Record<keyof ExpenseDraft, boolean>>>({})
-  const ids = { note: useId(), date: useId(), amount: useId(), receiptNumber: useId(), payee: useId() }
+  const ids = { note: useId(), date: useId(), amount: useId(), receiptNumber: useId(), payee: useId(), category: useId(), paidBy: useId() }
 
   function change(patch: Partial<ExpenseDraft>) {
     setDraft((d) => ({ ...d, ...patch }))
@@ -191,7 +206,8 @@ export function ExpenseForm({
   }
   const flagged = (field: keyof ExpenseDraft) => highlight?.[field] === true && !changed[field]
   // An outline does not move the layout when the highlight goes away.
-  const flag = (field: keyof ExpenseDraft) => (flagged(field) ? ' rounded-2xl outline-4 outline-offset-[6px] outline-brass' : '')
+  // Brass-ink, so the mark reads against the page (plain brass does not reach 3:1).
+  const flag = (field: keyof ExpenseDraft) => (flagged(field) ? 'rounded-sheet outline-[3px] outline-offset-[7px] outline-brass-ink' : '')
   const press = (key: KeypadKey) => change({ amount: pressKey(draft.amount, key) })
 
   const grid = visibleCategories(categories, member.role, draft.category)
@@ -203,6 +219,7 @@ export function ExpenseForm({
   const showDuplicate = attempted && duplicate !== null && !duplicateAccepted
   const yesterday = addDays(today, -1)
   const ownPocket = draft.reimbursementStatus !== 'none'
+  const alertLine = attempted && problem ? problem : error
 
   function save() {
     setAttempted(true)
@@ -216,128 +233,130 @@ export function ExpenseForm({
     if (!problem && !busy) onSubmit(draft)
   }
 
-  const key =
-    'flex h-16 min-w-touch items-center justify-center rounded-2xl bg-sand text-3xl font-semibold select-none ' +
-    'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.96] transition-transform'
-  const chip = (selected: boolean) =>
-    'inline-flex min-h-touch min-w-touch items-center justify-center gap-2 rounded-full px-5 text-lg font-semibold ' +
-    'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform ' +
-    (selected ? 'bg-mocha text-warm-white' : 'bg-sand text-mocha')
-  const sectionTitle = 'text-lg font-semibold'
-
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-8">
-      <header className="flex items-center gap-3">
-        <Button icon={ArrowLeft} variant="secondary" onClick={onCancel} disabled={busy}>
-          Back
-        </Button>
-        <h1 className="text-2xl font-bold leading-tight">{heading}</h1>
-      </header>
+    <Page>
+      <PageHeader
+        size="form"
+        title={heading}
+        back={
+          <Button icon={ArrowLeft} variant="secondary" onClick={onCancel} disabled={busy} className={backClass}>
+            Back
+          </Button>
+        }
+      />
 
       {children}
 
-      <section aria-labelledby={ids.amount} className={'flex flex-col gap-4' + flag('amount')}>
-        <h2 id={ids.amount} className={flagged('amount') ? 'text-lg font-semibold' : 'sr-only'}>
+      {/* The amount is the hero: the figure in the book face, a calm keypad under it. */}
+      <section aria-labelledby={ids.amount} className={cx('flex flex-col gap-4', flag('amount'))}>
+        <h2 id={ids.amount} className={flagged('amount') ? titleRow : 'sr-only'}>
           Amount {flagged('amount') && <CheckThis />}
         </h2>
-        <output aria-live="polite" className="rounded-3xl bg-sand px-5 py-4 text-center text-5xl font-bold tabular-nums">
-          {formatRupees(draft.amount)}
+        <output
+          aria-live="polite"
+          className={cx(
+            'double-rule flex min-h-24 items-end justify-center px-2 pb-3 text-center',
+            draft.amount === 0 && '[&_span]:text-ink-soft',
+          )}
+        >
+          <Amount value={draft.amount} size="hero" className="text-[3.6rem]! tracking-[-0.01em]" />
         </output>
-        <div role="group" aria-label="Add to the amount" className="grid grid-cols-3 gap-3">
+        <div role="group" aria-label="Add to the amount" className="grid grid-cols-3 gap-2.5">
           {ADDS.map((n) => (
-            <button key={n} type="button" aria-label={`Add ${n} rupees`} onClick={() => press({ add: n })} className={key + ' text-2xl'}>
+            <button
+              key={n}
+              type="button"
+              aria-label={`Add ${n} rupees`}
+              onClick={() => press({ add: n })}
+              className="focus-ring press flex min-h-touch items-center justify-center rounded-control border-2 border-line bg-leaf text-xl font-semibold text-ink-deep select-none hover:bg-wash/60 active:bg-wash"
+            >
               +{n}
             </button>
           ))}
         </div>
-        <div role="group" aria-label="Amount keypad" className="grid grid-cols-3 gap-3">
+        <div role="group" aria-label="Amount keypad" className="grid grid-cols-3 gap-2.5">
           {DIGITS.map((d) => (
-            <button key={d} type="button" onClick={() => press(d)} className={key}>
+            <button key={d} type="button" onClick={() => press(d)} className={keyClass}>
               {d}
             </button>
           ))}
-          <button type="button" onClick={() => press('clear')} className={key + ' text-xl'}>
+          <button type="button" onClick={() => press('clear')} className={cx(keyClass, 'text-lg!')}>
             Clear
           </button>
-          <button type="button" onClick={() => press(0)} className={key}>
+          <button type="button" onClick={() => press(0)} className={keyClass}>
             0
           </button>
-          <button type="button" onClick={() => press('backspace')} aria-label="Erase last digit" className={key}>
-            <Delete aria-hidden="true" className="size-8" />
+          <button type="button" onClick={() => press('backspace')} aria-label="Erase last digit" className={keyClass}>
+            <Delete aria-hidden="true" className="size-8" strokeWidth={2} />
           </button>
         </div>
       </section>
 
-      <section className={'flex flex-col gap-3' + flag('category')}>
-        <h2 className={sectionTitle}>
+      {/* Categories as ruled choices on one leaf: the picked one filled mocha. */}
+      <section aria-labelledby={ids.category} className={cx('flex flex-col gap-3', flag('category'))}>
+        <h2 id={ids.category} className={titleRow}>
           Category {flagged('category') && <CheckThis />}
         </h2>
         {grid.length === 0 ? (
-          <p className="rounded-2xl bg-sand p-4 text-lg">No Categories for you yet. Ask the Admin to add one.</p>
+          <Sheet>
+            <p className="text-lg">No Categories for you yet. Ask the Admin to add one.</p>
+          </Sheet>
         ) : (
-          <div className="grid grid-cols-2 gap-3">
-            {grid.map((c) => {
-              const selected = draft.category === c.name
-              return (
-                <button
-                  key={c.name}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => change({ category: c.name })}
-                  className={
-                    'flex min-h-24 flex-col items-center justify-center gap-1 rounded-2xl p-3 text-center text-lg font-semibold leading-tight ' +
-                    'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform ' +
-                    (selected ? 'bg-mocha text-warm-white' : 'bg-sand text-mocha')
-                  }
-                >
-                  <span aria-hidden="true" className="text-4xl">
-                    {c.emoji}
-                  </span>
-                  {c.name}
-                </button>
-              )
-            })}
-          </div>
+          <Sheet pad={false}>
+            <div className="grid grid-cols-2 gap-px bg-sand">
+              {grid.map((c, i) => {
+                const selected = draft.category === c.name
+                const last = i === grid.length - 1 && grid.length % 2 === 1
+                return (
+                  <button
+                    key={c.name}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => change({ category: c.name })}
+                    className={cx(
+                      'focus-ring-inset flex min-h-[5.5rem] flex-col items-start justify-center gap-1.5 px-4 py-3 text-left text-lg leading-tight font-semibold transition-colors',
+                      last && 'col-span-2',
+                      selected ? 'bg-mocha text-warm-white' : 'bg-leaf text-ink-deep hover:bg-wash/60 active:bg-wash',
+                    )}
+                  >
+                    <span aria-hidden="true" className="text-[1.5rem] leading-none">
+                      {c.emoji}
+                    </span>
+                    <span className="min-w-0">{c.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </Sheet>
         )}
       </section>
 
-      <section className={'flex flex-col gap-3' + flag('paymentMethod')}>
-        <h2 className={sectionTitle}>
+      <section className={cx('flex flex-col gap-3', flag('paymentMethod'))}>
+        <h2 className={titleRow}>
           Paid with {flagged('paymentMethod') && <CheckThis />}
         </h2>
-        <div className="flex flex-wrap gap-3">
+        <div className="grid grid-cols-2 gap-2.5">
           {PAYMENT_METHODS.map((pm) => (
-            <button
-              key={pm}
-              type="button"
-              aria-pressed={draft.paymentMethod === pm}
-              onClick={() => change({ paymentMethod: pm })}
-              className={chip(draft.paymentMethod === pm)}
-            >
+            <Chip key={pm} selected={draft.paymentMethod === pm} onClick={() => change({ paymentMethod: pm })} className="px-2! whitespace-nowrap">
               {pm}
-            </button>
+            </Chip>
           ))}
         </div>
       </section>
 
-      <section className={'flex flex-col gap-3' + flag('expenseDate')}>
-        <h2 className={sectionTitle}>
+      <section className={cx('flex flex-col gap-3', flag('expenseDate'))}>
+        <h2 className={titleRow}>
           When {flagged('expenseDate') && <CheckThis />}
         </h2>
-        <div className="flex flex-wrap gap-3">
-          <button type="button" aria-pressed={draft.expenseDate === today} onClick={() => change({ expenseDate: today })} className={chip(draft.expenseDate === today)}>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Chip selected={draft.expenseDate === today} onClick={() => change({ expenseDate: today })}>
             Today
-          </button>
-          <button
-            type="button"
-            aria-pressed={draft.expenseDate === yesterday}
-            onClick={() => change({ expenseDate: yesterday })}
-            className={chip(draft.expenseDate === yesterday)}
-          >
+          </Chip>
+          <Chip selected={draft.expenseDate === yesterday} onClick={() => change({ expenseDate: yesterday })}>
             Yesterday
-          </button>
+          </Chip>
         </div>
-        <label htmlFor={ids.date} className="text-lg">
+        <label htmlFor={ids.date} className="mt-1 text-lg text-mocha">
           Another day
         </label>
         <input
@@ -346,21 +365,21 @@ export function ExpenseForm({
           value={draft.expenseDate}
           max={addDays(today, 1)}
           onChange={(e) => change({ expenseDate: e.target.value })}
-          className="min-h-touch w-full rounded-2xl border-2 border-mocha bg-warm-white px-4 text-xl outline-none focus-visible:ring-4 focus-visible:ring-olive-sage"
+          className={inputClass}
         />
         {draft.expenseDate && draft.expenseDate !== today && draft.expenseDate !== yesterday && (
-          <p className="text-lg">{dayLabel(draft.expenseDate, today)}</p>
+          <p className="text-lg font-semibold text-ink-deep">{dayLabel(draft.expenseDate, today)}</p>
         )}
       </section>
 
       {payeeField && (
-        <section className={'flex flex-col gap-3' + flag('payee')}>
+        <section className={cx('flex flex-col gap-3', flag('payee'))}>
           <PayeeField
             id={ids.payee}
             value={draft.payee ?? ''}
             title={
               <>
-                Payee <span className="font-normal">(optional)</span> {flagged('payee') && <CheckThis />}
+                <span>Payee {optional}</span> {flagged('payee') && <CheckThis />}
               </>
             }
             payees={payees}
@@ -369,9 +388,9 @@ export function ExpenseForm({
         </section>
       )}
 
-      <section className={'flex flex-col gap-3' + flag('note')}>
-        <label htmlFor={ids.note} className={sectionTitle}>
-          Note <span className="font-normal">(optional)</span> {flagged('note') && <CheckThis />}
+      <section className={cx('flex flex-col gap-3', flag('note'))}>
+        <label htmlFor={ids.note} className={titleRow}>
+          <span>Note {optional}</span> {flagged('note') && <CheckThis />}
         </label>
         <input
           id={ids.note}
@@ -381,14 +400,14 @@ export function ExpenseForm({
           enterKeyHint="done"
           placeholder="medicines for Papa"
           onChange={(e) => change({ note: e.target.value })}
-          className="min-h-touch w-full rounded-2xl border-2 border-mocha bg-warm-white px-4 text-xl outline-none focus-visible:ring-4 focus-visible:ring-olive-sage"
+          className={inputClass}
         />
       </section>
 
       {receiptNumberField && (
-        <section className={'flex flex-col gap-3' + flag('receiptNumber')}>
-          <label htmlFor={ids.receiptNumber} className={sectionTitle}>
-            Receipt No. <span className="font-normal">(optional)</span> {flagged('receiptNumber') && <CheckThis />}
+        <section className={cx('flex flex-col gap-3', flag('receiptNumber'))}>
+          <label htmlFor={ids.receiptNumber} className={titleRow}>
+            <span>Receipt No. {optional}</span> {flagged('receiptNumber') && <CheckThis />}
           </label>
           <input
             id={ids.receiptNumber}
@@ -401,7 +420,7 @@ export function ExpenseForm({
             enterKeyHint="done"
             placeholder="The Receipt Number printed on it"
             onChange={(e) => change({ receiptNumber: e.target.value })}
-            className="min-h-touch w-full rounded-2xl border-2 border-mocha bg-warm-white px-4 text-xl outline-none focus-visible:ring-4 focus-visible:ring-olive-sage"
+            className={inputClass}
           />
         </section>
       )}
@@ -409,39 +428,29 @@ export function ExpenseForm({
       {editing ? (
         <>
           <section className="flex flex-col gap-3">
-            <h2 className={sectionTitle}>Paid by</h2>
-            <div className="flex flex-wrap gap-3">
+            <Label id={ids.paidBy}>Paid by</Label>
+            <div className="flex flex-wrap gap-2.5">
               {members.map((m) => (
-                <button
-                  key={m.memberId}
-                  type="button"
-                  aria-pressed={draft.paidBy === m.memberId}
-                  onClick={() => change({ paidBy: m.memberId })}
-                  className={chip(draft.paidBy === m.memberId)}
-                >
+                <Chip key={m.memberId} selected={draft.paidBy === m.memberId} onClick={() => change({ paidBy: m.memberId })}>
                   {m.name}
-                </button>
+                </Chip>
               ))}
+              {/* The Expense names a Member no longer in the Household: shown, not a choice. */}
               {!members.some((m) => m.memberId === draft.paidBy) && (
-                <button type="button" aria-pressed="true" className={chip(true)}>
+                <span className="inline-flex min-h-touch items-center gap-2 rounded-control border-2 border-dashed border-line px-4 text-lg font-semibold text-ink-deep">
+                  <Check aria-hidden="true" className="size-5 shrink-0" strokeWidth={2.25} />
                   Unknown
-                </button>
+                </span>
               )}
             </div>
           </section>
           <section className="flex flex-col gap-3">
-            <h2 className={sectionTitle}>Pay back</h2>
-            <div className="flex flex-wrap gap-3">
+            <Label>Pay back</Label>
+            <div className="flex flex-wrap gap-2.5">
               {REIMBURSEMENTS.map((r) => (
-                <button
-                  key={r.value}
-                  type="button"
-                  aria-pressed={draft.reimbursementStatus === r.value}
-                  onClick={() => change({ reimbursementStatus: r.value })}
-                  className={chip(draft.reimbursementStatus === r.value)}
-                >
+                <Chip key={r.value} selected={draft.reimbursementStatus === r.value} onClick={() => change({ reimbursementStatus: r.value })}>
                   {r.label}
-                </button>
+                </Chip>
               ))}
             </div>
           </section>
@@ -452,16 +461,14 @@ export function ExpenseForm({
           role="switch"
           aria-checked={ownPocket}
           onClick={() => change({ reimbursementStatus: ownPocket ? 'none' : 'pending' })}
-          className={
-            'flex min-h-touch w-full items-center gap-4 rounded-2xl p-4 text-left text-lg font-semibold ' +
-            'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage ' +
-            (ownPocket ? 'bg-mocha text-warm-white' : 'bg-sand text-mocha')
-          }
+          className={cx(
+            'focus-ring press flex min-h-touch w-full items-center gap-4 rounded-sheet bg-leaf p-4 text-left shadow-sheet hover:bg-wash/40',
+          )}
         >
-          <Wallet aria-hidden="true" className="size-8 shrink-0" />
-          <span className="flex flex-col">
-            I paid from my own pocket
-            <span className="text-base font-normal">
+          <Wallet aria-hidden="true" className="size-7 shrink-0 text-ink-soft" strokeWidth={2} />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-lg leading-snug font-semibold text-ink-deep">I paid from my own pocket</span>
+            <span className="text-base text-ink-soft">
               {draft.reimbursementStatus === 'done'
                 ? 'Already paid back'
                 : ownPocket
@@ -469,46 +476,73 @@ export function ExpenseForm({
                   : 'Tap if the Household owes you this'}
             </span>
           </span>
+          {/* The switch itself: a track and a knob, mocha when on. */}
+          <span
+            aria-hidden="true"
+            className={cx(
+              'relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border-2 transition-colors',
+              ownPocket ? 'border-mocha bg-mocha' : 'border-line bg-wash',
+            )}
+          >
+            <span
+              className={cx(
+                'absolute size-6 rounded-full shadow-sheet transition-transform motion-reduce:transition-none',
+                ownPocket ? 'translate-x-[1.45rem] bg-warm-white' : 'translate-x-0.5 bg-leaf',
+              )}
+            />
+          </span>
         </button>
       )}
 
       {!editing && draft.paidBy !== member.memberId && (
-        <p className="text-lg">Paid by {members.find((m) => m.memberId === draft.paidBy)?.name ?? 'Unknown'}</p>
+        <p className="-mt-3 text-lg text-ink-soft">Paid by {members.find((m) => m.memberId === draft.paidBy)?.name ?? 'Unknown'}</p>
       )}
 
-      <section className="flex flex-col gap-4 pb-6">
-        {showDuplicate && duplicate && (
-          <div role="alert" className="flex flex-col gap-4 rounded-2xl border-4 border-terracotta bg-sand p-4">
-            <p className="flex items-start gap-3 text-lg">
-              <TriangleAlert aria-hidden="true" className="mt-0.5 size-7 shrink-0 text-terracotta" />
-              <span>
-                {formatRupees(duplicate.amount)} for {duplicate.category} {onDay(duplicate.expenseDate, today)} is already
-                logged
-                {duplicate.loggedBy !== member.memberId &&
-                  ` by ${members.find((m) => m.memberId === duplicate.loggedBy)?.name ?? 'Unknown'}`}
-                . Is this a second one?
-              </span>
-            </p>
-            <Button icon={Check} onClick={saveAnyway} disabled={busy} className="w-full">
-              Save anyway
-            </Button>
-          </div>
+      {/*
+        Save, held at the foot of the screen while the form scrolls. The lines
+        that answer a tap on it (the duplicate question, the error) sit in the
+        same bar, so they are seen where Save was tapped.
+      */}
+      <div
+        className={cx(
+          'sticky bottom-0 z-10 -mr-[max(1.25rem,env(safe-area-inset-right))] -ml-[max(1.25rem,env(safe-area-inset-left))] flex flex-col',
+          'safe-x border-t border-sand bg-leaf pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))]',
+          'sm:mx-0 sm:rounded-t-sheet sm:border-x sm:px-4 sm:shadow-[0_-6px_16px_-10px_rgb(74_55_40/0.3)]',
+          !footer && '-mb-[max(1.5rem,env(safe-area-inset-bottom))]',
         )}
-        <p role="alert" className="min-h-8 text-lg text-terracotta">
-          {attempted && problem ? (
-            <span className="flex items-center gap-2">
-              <CircleAlert aria-hidden="true" className="size-6 shrink-0" />
-              {problem}
+      >
+        {showDuplicate && duplicate && (
+          <Notice
+            role="alert"
+            tone="alert"
+            boxed
+            className="mb-3 shadow-none!"
+            action={
+              <Button icon={Check} onClick={saveAnyway} disabled={busy} className="w-full">
+                Save anyway
+              </Button>
+            }
+          >
+            {formatRupees(duplicate.amount)} for {duplicate.category} {onDay(duplicate.expenseDate, today)} is already logged
+            {duplicate.loggedBy !== member.memberId && ` by ${members.find((m) => m.memberId === duplicate.loggedBy)?.name ?? 'Unknown'}`}
+            . Is this a second one?
+          </Notice>
+        )}
+        {/* Always in the bar so screen readers hear it; it takes no room until there is something to say. */}
+        <p role="alert" className="text-lg font-medium text-terracotta-ink">
+          {alertLine && (
+            <span className="mb-3 flex items-start gap-2.5">
+              <CircleAlert aria-hidden="true" className="mt-0.5 size-6 shrink-0" strokeWidth={2.25} />
+              <span className="min-w-0">{alertLine}</span>
             </span>
-          ) : (
-            error
           )}
         </p>
-        <Button icon={Check} onClick={save} disabled={busy} className="w-full">
+        <Button icon={Check} onClick={save} disabled={busy} busy={busy && busyLabel !== submitLabel} className="w-full">
           {busy ? busyLabel : submitLabel}
         </Button>
-        {footer}
-      </section>
-    </main>
+      </div>
+
+      {footer && <div className="-mt-2 flex flex-col gap-3">{footer}</div>}
+    </Page>
   )
 }

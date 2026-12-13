@@ -1,26 +1,90 @@
 @import "tailwindcss";
 
 /*
- * Warm Minimalism design tokens (spec: "Design system").
- * Tailwind v4 reads these CSS-first tokens and generates the utilities:
- * bg-warm-white, text-mocha, border-sand, min-h-touch, and so on.
+ * The Household's account book: design tokens.
+ *
+ * The app is a family ledger kept by elderly parents, kids and an Admin, so
+ * it borrows from a paper account book rather than a dashboard: warm paper,
+ * brown ink, ruled lines, and figures set in a book face. Tailwind v4 reads
+ * these CSS-first tokens and generates the utilities (bg-leaf, text-ink-soft,
+ * border-line, font-ledger, min-h-touch, shadow-sheet, and so on).
+ *
+ * Colour rules
+ * - The six palette colours (Warm Minimalism) are the only hues. The tones
+ *   below are those same hues made lighter or darker, never new ones.
+ * - Text is mocha, ink-soft or ink-deep, or an `-ink` tone of an accent: every
+ *   one of them reaches 4.5:1 on Warm White and on leaf (most reach 7:1).
+ *   The plain accents (olive-sage, terracotta, brass) are fills and marks,
+ *   never small text.
+ * - Sand is a hairline or a fill, never text on Warm White.
+ * - Olive is Family's own accent; another Book is brass or mocha.
+ * - Terracotta means alerts and over Budget only, in every Book.
  */
 @theme {
-  /* Palette: only these six colours exist in the app. */
   --color-*: initial;
-  --color-warm-white: #f3ede1; /* page background */
-  --color-sand: #d8c9ae; /* raised surfaces; never used as text on Warm White */
-  --color-mocha: #4a3728; /* body text and dark surfaces */
-  --color-olive-sage: #6e7250; /* positive accent */
-  --color-terracotta: #a9603f; /* alerts, over-Budget */
-  --color-brass: #a98545; /* badges */
 
-  /* System font stack. */
+  /* The six palette colours. */
+  --color-warm-white: #f3ede1; /* the page: the paper of the book */
+  --color-sand: #d8c9ae; /* hairlines, quiet fills, empty bar tracks */
+  --color-mocha: #4a3728; /* body text, primary buttons (9.6:1 on the page) */
+  --color-olive-sage: #6e7250; /* Family's mark and fills; "within Budget" */
+  --color-terracotta: #a9603f; /* alert and over-Budget fills */
+  --color-brass: #a98545; /* the brass Book's mark and fills; "Please check" */
+
+  /* Tones of those six. */
+  --color-leaf: #fbf8f2; /* a sheet laid on the page: lists, forms, panels (mocha 10.6:1) */
+  --color-wash: #eae0cf; /* selected chip, keypad key, pressed row (mocha 8.6:1) */
+  --color-line: #9c8a70; /* borders of fields and controls (3.1:1, enough to see the box) */
+  --color-ink-soft: #6b5646; /* secondary text (5.9:1 on the page, 6.5:1 on leaf) */
+  --color-ink-deep: #2b2019; /* headings; text on brass (4.6:1, large bold only) */
+  --color-olive-ink: #4f5337; /* olive as text: "Saved", Family's name (6.9:1) */
+  --color-terracotta-ink: #86452a; /* terracotta as text and the danger button (6.2:1) */
+  --color-brass-ink: #6e5322; /* brass as text: the brass Book's name (6.2:1) */
+
+  /* Type: the system face for reading and tapping; Newsreader, a book face
+     with tabular figures, for headings and every amount of money. */
   --font-sans:
     system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-ledger: "Newsreader Variable", "Iowan Old Style", Georgia, serif;
 
   /* Minimum size of anything a finger taps. */
   --spacing-touch: 56px;
+
+  /* Two radii only: controls, and the sheets that hold them. */
+  --radius-control: 14px;
+  --radius-sheet: 20px;
+
+  /* One soft lift for sheets laid on the page, a firmer one for the two big actions. */
+  --shadow-sheet: 0 1px 0 rgb(74 55 40 / 0.05), 0 1px 3px rgb(74 55 40 / 0.08);
+  --shadow-lift: 0 1px 0 rgb(74 55 40 / 0.08), 0 6px 16px -6px rgb(74 55 40 / 0.35);
+
+  --ease-out-soft: cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+/*
+ * Newsreader, weights 200-800, Latin and Latin Extended only (the rupee sign
+ * lives in Latin Extended). Self-hosted and precached, so it works offline.
+ */
+@font-face {
+  font-family: "Newsreader Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("@fontsource-variable/newsreader/files/newsreader-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Newsreader Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("@fontsource-variable/newsreader/files/newsreader-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @layer base {
@@ -28,6 +92,7 @@
   html {
     font-size: 18px;
     -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
@@ -35,7 +100,94 @@
     background-color: var(--color-warm-white);
     color: var(--color-mocha);
     font-family: var(--font-sans);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
     /* Buttons, not swipes: stop the browser from treating drags as gestures. */
     overscroll-behavior-y: none;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  ::selection {
+    background-color: var(--color-wash);
+  }
+}
+
+/* The one focus mark: a mocha outline set off the control, seen on every surface. */
+@utility focus-ring {
+  outline: none;
+  &:focus-visible {
+    outline: 3px solid var(--color-mocha);
+    outline-offset: 3px;
+  }
+}
+
+/* Inside a sheet, whose edge would clip an outline set outside the control. */
+@utility focus-ring-inset {
+  outline: none;
+  &:focus-visible {
+    outline: 3px solid var(--color-mocha);
+    outline-offset: -3px;
+  }
+}
+
+/* The same mark on a dark surface (the lightbox, the Listening sheet). */
+@utility focus-ring-light {
+  outline: none;
+  &:focus-visible {
+    outline: 3px solid var(--color-warm-white);
+    outline-offset: 3px;
+  }
+}
+
+/* A tap answers with a slight press; none when the person asked for less motion. */
+@utility press {
+  transition:
+    transform 120ms var(--ease-out-soft),
+    background-color 120ms var(--ease-out-soft);
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &:active:not(:disabled) {
+      transform: none;
+    }
+  }
+}
+
+/* Amounts and headings in the book face. Figures line up in columns. */
+@utility font-figures {
+  font-family: var(--font-ledger);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-optical-sizing: auto;
+}
+
+/* The ledger's double rule under a page head. */
+@utility double-rule {
+  border-bottom: 3px double var(--color-sand);
+}
+
+/* Room for the notch and the home indicator in the installed app. */
+@utility safe-x {
+  padding-left: max(1.25rem, env(safe-area-inset-left));
+  padding-right: max(1.25rem, env(safe-area-inset-right));
+}
+
+@utility safe-bottom {
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

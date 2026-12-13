@@ -57,9 +57,10 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Precache the app shell: everything Vite emits plus the public icons
+        // Precache the app shell: everything Vite emits (the book face's font files
+        // included, so headings and amounts look the same offline) plus the public icons
         // (the plugin adds the manifest itself).
-        globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         // The HEIC converter (~3 MB, ticket 06) is fetched only when a HEIC
         // file is picked, so it stays out of the precache and is cached on
         // first use instead (runtime rule below). The proof page, when a
