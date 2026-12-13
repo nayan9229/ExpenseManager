@@ -68,7 +68,7 @@ type Ledger interface {
 	// in one round-trip. Rows are padded to the tab's column count and blank
 	// rows are kept, so an index into Rows[tab] is stable for Update. A
 	// missing tab is ErrNotFound, except the Books tab: a Ledger without one
-	// reads as having no rows there.
+	// reads as having no rows there (at the cost of a second round-trip).
 	Read(ctx context.Context, tabs ...Tab) (Snapshot, error)
 	// Append adds rows after the last row of a tab. Cells are parsed as the
 	// Admin would type them (numbers stay numbers) but never as a formula.

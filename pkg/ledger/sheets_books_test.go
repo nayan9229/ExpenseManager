@@ -41,6 +41,9 @@ func TestALedgerWithNoBooksTabStillReadsWithNoBooksRows(t *testing.T) {
 	if snap.URL != URLFor("sheet-1") {
 		t.Errorf("URL = %q, want the Ledger's", snap.URL)
 	}
+	if api.batchGets > 2 {
+		t.Errorf("Read took %d round-trips, want at most the refused one and one more", api.batchGets)
+	}
 }
 
 func TestALedgerWithABooksTabIsReadInOneRoundTrip(t *testing.T) {

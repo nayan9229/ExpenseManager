@@ -264,16 +264,14 @@ func (s *Sheets) Read(ctx context.Context, tabs ...Tab) (Snapshot, error) {
 	}
 	read := tabs
 	values, err := s.batchGet(ctx, id, read)
-	if isMissingTab(err) {
+	if older := withoutAddedLater(tabs); isMissingTab(err) && len(older) < len(tabs) {
 		// Google refuses the whole batch when one tab is missing and does
 		// not say which. A Ledger made before a tab was added lacks it, so
-		// ask again for the others: if they are all there, the missing one
-		// simply has no rows.
-		if read = withoutAddedLater(tabs); len(read) < len(tabs) {
-			values, err = nil, nil
-			if len(read) > 0 {
-				values, err = s.batchGet(ctx, id, read)
-			}
+		// ask again for the older tabs alone: if they are all there, the
+		// missing one simply has no rows.
+		read, values, err = older, nil, nil
+		if len(read) > 0 {
+			values, err = s.batchGet(ctx, id, read)
 		}
 	}
 	if err != nil {
