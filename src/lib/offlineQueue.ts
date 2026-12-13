@@ -13,6 +13,7 @@
  * stored row back (200) instead of a second row.
  */
 import { ApiError, createExpense, deleteExpense, updateExpense, type CreateExpenseInput, type Expense, type ReadModel, type UpdateExpenseInput } from './api'
+import { FAMILY_BOOK } from './book'
 import type { ExpenseDb, QueueError, QueueItem, QueueState, QueuedReceipt } from './db'
 import { byNewest } from './quickExpense'
 import { uploadReceipt, type PutFile } from './upload'
@@ -150,7 +151,7 @@ function nextToSend(items: QueueItem[]): QueueItem | undefined {
 
 /** A new queue entry for `request`, stamped `queuedAt`. */
 function toItem(request: QueueRequest, queuedAt: string): QueueItem {
-  const base = { queuedAt, attempts: 0, lastError: null, state: 'pending' as const }
+  const base = { queuedAt, attempts: 0, lastError: null, state: 'pending' as const, book: FAMILY_BOOK }
   switch (request.kind) {
     case 'create':
       return { ...base, kind: 'create', payload: request.payload, expenseId: request.payload.id, ...(request.receipt ? { receipt: request.receipt } : {}) }
@@ -218,12 +219,12 @@ export class OfflineQueue {
 
   /** Keeps the read model the server just answered, for the next start with no network. */
   async remember(model: ReadModel): Promise<void> {
-    await this.db.cache.put({ key: 'readModel', model, savedAt: this.now().getTime() })
+    await this.db.readModels.put({ book: FAMILY_BOOK, model, savedAt: this.now().getTime() })
   }
 
   /** When the kept read model was loaded (ms since epoch), or null when none is kept. */
   async rememberedAt(): Promise<number | null> {
-    return (await this.db.cache.get('readModel'))?.savedAt ?? null
+    return (await this.db.readModels.get(FAMILY_BOOK))?.savedAt ?? null
   }
 
   /** Every queued item, oldest first. */
@@ -233,7 +234,7 @@ export class OfflineQueue {
 
   /** The last server read model with every queued change laid over it, or null before the first load. */
   async readModel(): Promise<ReadModel | null> {
-    const cached = await this.db.cache.get('readModel')
+    const cached = await this.db.readModels.get(FAMILY_BOOK)
     if (!cached) return null
     return this.layOver(cached.model)
   }
@@ -415,14 +416,14 @@ export class OfflineQueue {
 
   /** Takes a sent item out of the queue and puts the server's answer into the kept read model, together. */
   private async settle(seq: number, { expense, removed }: Done): Promise<void> {
-    await this.db.transaction('rw', this.db.queue, this.db.cache, async () => {
+    await this.db.transaction('rw', this.db.queue, this.db.readModels, async () => {
       await this.db.queue.delete(seq)
-      const cached = await this.db.cache.get('readModel')
+      const cached = await this.db.readModels.get(FAMILY_BOOK)
       if (!cached) return
       let model = cached.model
       if (expense) model = upsert(model, expense)
       if (removed) model = { ...model, expenses: model.expenses.filter((e) => e.id !== removed) }
-      await this.db.cache.put({ ...cached, model })
+      await this.db.readModels.put({ ...cached, model })
     })
   }
 }
