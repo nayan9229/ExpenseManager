@@ -87,7 +87,7 @@ func (s Service) update(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "The body must be a JSON object with the Expense ID and the fields to change")
 		return
 	}
-	snap, err := s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Members, ledger.Categories)
+	snap, err := s.writeSnapshot(r)
 	if err != nil {
 		writeLedgerError(w, err)
 		return
