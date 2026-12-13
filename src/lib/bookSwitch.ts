@@ -6,7 +6,7 @@
  * switch to; the switch shows only when it lists more than one.
  */
 import type { QueryClient } from '@tanstack/react-query'
-import { ApiError, type Book, type ReadModel, type Role } from './api'
+import { ApiError, visibleTo, type Book, type ReadModel, type Role } from './api'
 import { FAMILY_BOOK, currentBook, setCurrentBook, type BookId } from './book'
 import { BookCannotOpen, bookRefused } from './bookCannotOpen'
 import { UNNAMED_BOOK, bookName, bookOf, booksOf } from './bookList'
@@ -21,11 +21,11 @@ export type BookChoice = { id: BookId; name: string }
 export const FAMILY_CHOICE: BookChoice = { id: FAMILY_BOOK, name: 'Family' }
 
 /**
- * Whether a Member with `role` may open `book`: its Roles are `all` or name
- * that Role, read as a Category's are. Family is open to every Role.
+ * Whether a Member with `role` may open `book`: the Role-visibility rule a
+ * Category's are read by (visibleTo). Family is open to every Role.
  */
 function mayOpen(book: Pick<Book, 'roles'>, role: Role): boolean {
-  return book.roles.includes('all') || book.roles.includes(role)
+  return visibleTo(book.roles, role)
 }
 
 /**

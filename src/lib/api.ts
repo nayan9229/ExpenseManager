@@ -115,6 +115,15 @@ export async function getPairToken(fetchImpl: typeof fetch = fetch): Promise<Pai
 /** A Member's permission tier (GLOSSARY: Role). */
 export type Role = 'admin' | 'parent' | 'kid'
 
+/**
+ * The one Role-visibility rule, for a Category's `visibleToRoles` and a
+ * Book's `roles` alike: a Member with `role` may see it when the list says
+ * `all` or names that Role. (The server reads a blank cell as `all`.)
+ */
+export function visibleTo(roles: readonly string[], role: Role): boolean {
+  return roles.includes('all') || roles.includes(role)
+}
+
 /** Every Payment Method, in the order the form shows them. */
 export const PAYMENT_METHODS = ['UPI', 'Cash', 'Card', 'Bank Transfer'] as const
 
