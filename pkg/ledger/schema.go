@@ -1,5 +1,6 @@
 // Package ledger is the Ledger seam: the Google Sheet that holds Expenses,
-// Members, Categories and Recurring Rules (GLOSSARY: Ledger; ADR-0001).
+// Members, Categories, Recurring Rules and the Household's list of Books
+// (GLOSSARY: Ledger; ADR-0001).
 // Sheets is the production implementation; Fake is what handler tests inject.
 //
 // The package also owns the schema (tab names and column order are the
@@ -13,7 +14,7 @@ import (
 	"time"
 )
 
-// Tab names the four sheets inside the Ledger.
+// Tab names a sheet inside the Ledger.
 type Tab string
 
 const (
@@ -21,10 +22,13 @@ const (
 	Members        Tab = "Members"
 	Categories     Tab = "Categories"
 	RecurringRules Tab = "Recurring_Rules"
+	// Books is the Household's list of Books other than Family, typed by the
+	// Admin into the Family Book's Ledger (ADR-0005).
+	Books Tab = "Books"
 )
 
 // Tabs lists every tab Bootstrap ensures, in creation order.
-var Tabs = []Tab{Expenses, Members, Categories, RecurringRules}
+var Tabs = []Tab{Expenses, Members, Categories, RecurringRules, Books}
 
 // Columns is the header row of each tab. The order is the contract (spec:
 // "Ledger schema"); new columns may only be appended.
@@ -37,7 +41,13 @@ var Columns = map[Tab][]string{
 	Members:        {"Member_ID", "Name", "Role", "Default_Payment_Method", "PIN_Code", "Avatar_Color"},
 	Categories:     {"Category_Name", "Icon_Emoji", "Color_Hex", "Monthly_Budget_Limit", "Visible_To_Roles"},
 	RecurringRules: {"Rule_ID", "Title", "Amount", "Category", "Due_Day_Of_Month"},
+	Books:          {"Book_Name", "Kind", "Drive_Folder_ID", "Accent_Color", "Visible_To_Roles"},
 }
+
+// addedLater are the tabs a Ledger may lack because it was made before the
+// app had them and Bootstrap has not run since. Read answers no rows for a
+// missing one instead of ErrNotFound, so an upgrade never fails a read.
+var addedLater = map[Tab]bool{Books: true}
 
 // SpreadsheetName is what Bootstrap calls the Ledger it creates when no
 // sheet ID is configured.
@@ -47,16 +57,21 @@ const SpreadsheetName = "Expenses_Database"
 // round-trips; callers batch by asking for several tabs at once.
 type Ledger interface {
 	// Ensure finds or creates the Ledger spreadsheet, then every missing tab
-	// with its header row written and frozen. An existing tab is repaired:
+	// of layout with its header row written and frozen. A tab the layout
+	// does not hold is neither made nor touched. An existing tab is repaired:
 	// row 1 is frozen, an empty row 1 gets the headers, and a row 1 that is
 	// the headers with only trailing ones missing (a Ledger made before a
 	// column was appended) gets the missing ones written at its end; any
 	// other row 1 is left alone and reported. Running it twice changes
-	// nothing.
-	Ensure(ctx context.Context) (Report, error)
+	// nothing. A Ledger whose Categories tab shows it was set up as the other
+	// kind of Book than the layout's is ErrKindMismatch, and nothing is
+	// written.
+	Ensure(ctx context.Context, layout Layout) (Report, error)
 	// Read returns the data rows (everything below the header) of each tab
 	// in one round-trip. Rows are padded to the tab's column count and blank
-	// rows are kept, so an index into Rows[tab] is stable for Update.
+	// rows are kept, so an index into Rows[tab] is stable for Update. A
+	// missing tab is ErrNotFound, except the Books tab: a Ledger without one
+	// reads as having no rows there (at the cost of a second round-trip).
 	Read(ctx context.Context, tabs ...Tab) (Snapshot, error)
 	// Append adds rows after the last row of a tab. Cells are parsed as the
 	// Admin would type them (numbers stay numbers) but never as a formula.
@@ -100,13 +115,16 @@ const (
 	HeaderMismatched
 )
 
-// CheckHeader compares row 1 of tab with Columns[tab], ignoring surrounding
-// spaces.
+// CheckHeader compares row 1 of tab with Columns[tab] (Family's layout),
+// ignoring surrounding spaces.
 func CheckHeader(tab Tab, row []string) HeaderState {
+	return checkHeader(Columns[tab], row)
+}
+
+func checkHeader(want, row []string) HeaderState {
 	if strings.TrimSpace(strings.Join(row, "")) == "" {
 		return HeaderEmpty
 	}
-	want := Columns[tab]
 	for i, col := range want {
 		if i >= len(row) {
 			return HeaderShort
@@ -118,9 +136,13 @@ func CheckHeader(tab Tab, row []string) HeaderState {
 	return HeaderOK
 }
 
-// MissingHeaders is what Ensure appends to a HeaderShort row 1.
+// MissingHeaders is what Ensure appends to a HeaderShort row 1 of a tab in
+// Family's layout.
 func MissingHeaders(tab Tab, row []string) []string {
-	want := Columns[tab]
+	return missingHeaders(Columns[tab], row)
+}
+
+func missingHeaders(want, row []string) []string {
 	if len(row) >= len(want) {
 		return nil
 	}
@@ -132,6 +154,9 @@ func MissingHeaders(tab Tab, row []string) []string {
 type Snapshot struct {
 	URL  string
 	Rows map[Tab][][]string
+	// Headers is row 1 of each requested tab as it stands in the sheet
+	// (nil for a tab the Ledger lacks), from the same round-trip as Rows.
+	Headers map[Tab][]string
 }
 
 // URLFor is the browser link to a spreadsheet.

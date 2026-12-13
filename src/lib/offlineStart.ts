@@ -1,9 +1,11 @@
 /**
  * Start-up for the offline side of the app (ticket 09), run once before
  * the first render: device settings out of Dexie, the kept read model into
- * the query cache (so the first screen works with no network), a one-time
+ * the query cache (so the first screen works with no network), the
+ * remembered Member's last Book reopened (ticket 06), a one-time
  * request for persistent storage, and the Sync triggers.
  */
+import { reopenLastBook } from './bookResolver'
 import { appDb } from './db'
 import { loadDeviceSettings, requestPersistentStorage } from './device'
 import { appQueue, queryClient, showKeptReadModel } from './readModel'
@@ -37,6 +39,8 @@ export async function startOffline(): Promise<void> {
   const ready = (async () => {
     await loadDeviceSettings(appDb())
     await showKeptReadModel(queryClient, appQueue())
+    // The remembered Member's last Book, when their Role may still open it.
+    await reopenLastBook()
   })()
   const opened = await Promise.race([
     ready.then(

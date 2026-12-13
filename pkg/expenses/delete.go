@@ -18,7 +18,7 @@ import (
 func (s Service) remove(w http.ResponseWriter, r *http.Request) {
 	snap, err := s.Ledger.Read(r.Context(), ledger.Expenses)
 	if err != nil {
-		writeLedgerError(w, err)
+		s.writeBookError(w, r, err)
 		return
 	}
 	rows := snap.Rows[ledger.Expenses]
@@ -37,7 +37,7 @@ func (s Service) remove(w http.ResponseWriter, r *http.Request) {
 	row[expenseColumn("Updated_At")] = stored.UpdatedAt
 	row[expenseColumn("Status")] = string(stored.Status)
 	if err := s.Ledger.Update(r.Context(), ledger.Expenses, index, row); err != nil {
-		writeLedgerError(w, err)
+		s.writeBookError(w, r, err)
 		return
 	}
 	httpjson.Write(w, http.StatusOK, viewOf(stored))

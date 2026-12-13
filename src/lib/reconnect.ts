@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react'
 import { getGoogleConnection, startReconnect } from './api'
 import { connectionCheck, reconnectOutcomeFromUrl, type ConnectionCheck, type ReconnectOutcome } from './googleConnection'
 import { browserIsOffline } from './offlineQueue'
-import { appQueue, queryClient, readModelKey } from './readModel'
+import { allReadModelsKey, appQueue, queryClient } from './readModel'
 
 /** The status of the Google Connection. Apart from the read model's key: nothing a save invalidates asks Google who it is. */
 export const googleConnectionKey = ['googleConnection'] as const
@@ -93,14 +93,15 @@ type AfterDeps = {
 }
 
 /**
- * The app came back from Google reconnected. The read model is invalidated,
- * so the default window, the month on screen and the Reimbursable Queue
- * reload without a tap; and the Offline Queue is nudged to Sync, since an
+ * The app came back from Google reconnected. Every Book's read model is
+ * invalidated (one Google Connection serves them all), so the default
+ * window, the month on screen and the Reimbursable Queue reload without a
+ * tap; and the Offline Queue is nudged to Sync, since an
  * item that waited through a dead Google Connection may be minutes away
  * from its next retry. Resolves when that Sync has run; never rejects.
  */
 export async function afterReconnect({ client = queryClient, queue = appQueue() }: AfterDeps = {}): Promise<void> {
-  void client.invalidateQueries({ queryKey: readModelKey })
+  void client.invalidateQueries({ queryKey: allReadModelsKey })
   try {
     await queue.sync()
   } catch {

@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, test } from 'vitest'
 import { monthModelKey, pendingModelKey } from './adminData'
+import { FAMILY_BOOK } from './book'
 import { readModelKey } from './readModel'
 import { afterReconnect, beginReconnect } from './reconnect'
 
@@ -34,13 +35,13 @@ describe('afterReconnect (the app came back from Google reconnected)', () => {
 
   test('invalidates the read model, so the default window, the month on screen and the Reimbursable Queue all reload without a tap', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    client.setQueryData(readModelKey, model)
-    client.setQueryData(monthModelKey('2026-12'), model)
-    client.setQueryData(pendingModelKey, model)
+    client.setQueryData(readModelKey(FAMILY_BOOK), model)
+    client.setQueryData(monthModelKey(FAMILY_BOOK, '2026-12'), model)
+    client.setQueryData(pendingModelKey(FAMILY_BOOK), model)
 
     void afterReconnect({ client, queue: { sync: async () => {} } })
 
-    expect([readModelKey, monthModelKey('2026-12'), pendingModelKey].map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true])
+    expect([readModelKey(FAMILY_BOOK), monthModelKey(FAMILY_BOOK, '2026-12'), pendingModelKey(FAMILY_BOOK)].map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true])
   })
 
   test('nudges the Offline Queue to Sync, so what waited on the phone goes now instead of at its next retry', () => {

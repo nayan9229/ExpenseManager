@@ -6,7 +6,7 @@
  * The draft is shared with ticket 05 (edit), 06 (Receipt prefill) and 10
  * (voice prefill): they start from `newDraft` or their own partial draft.
  */
-import { isActive, MAX_RECEIPT_NUMBER, normaliseReceiptNumber, type Category, type CreateExpenseInput, type Expense, type Member, type PaymentMethod, type ReimbursementStatus, type Role } from './api'
+import { isActive, MAX_RECEIPT_NUMBER, normaliseReceiptNumber, visibleTo, type Category, type CreateExpenseInput, type Expense, type Member, type PaymentMethod, type ReimbursementStatus, type Role } from './api'
 import { addDays } from './istDate'
 
 /** Everything the Quick Expense form edits. */
@@ -36,7 +36,7 @@ export type ExpenseDraft = {
  */
 export function visibleCategories(categories: Category[], role: Role, keep?: string | null): Category[] {
   return categories.filter(
-    (c) => c.visibleToRoles.includes('all') || c.visibleToRoles.includes(role) || (keep != null && c.name === keep),
+    (c) => visibleTo(c.visibleToRoles, role) || (keep != null && c.name === keep),
   )
 }
 

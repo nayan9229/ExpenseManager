@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { IDBKeyRange, indexedDB } from 'fake-indexeddb'
 import { describe, expect, test } from 'vitest'
 import type { Expense, ReadModel } from './api'
+import { FAMILY_BOOK } from './book'
 import { ExpenseDb } from './db'
 import { OfflineQueue } from './offlineQueue'
 import { offlineQueueKey, readModelKey, removeExpense, saveEdit } from './readModel'
@@ -35,15 +36,15 @@ const model: ReadModel = { expenses: [a, b, c], members: [], categories: [], rec
 /** A cached read model (kept on the device too) and a fake server that answers PUT and DELETE with `answer`. */
 async function setup(answer: { status: number; body: unknown }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  client.setQueryData(readModelKey, model)
+  client.setQueryData(readModelKey(FAMILY_BOOK), model)
   const calls: string[] = []
   const fetchImpl: typeof fetch = async (url, init) => {
     calls.push(`${init?.method ?? 'GET'} ${String(url)}`)
     return Response.json(answer.body, { status: answer.status })
   }
   const queue = new OfflineQueue({ db: new ExpenseDb(`edit-${++dbCount}`, { indexedDB, IDBKeyRange }), fetchImpl, retryLater: () => {} })
-  await queue.remember(model)
-  const cached = () => client.getQueryData<ReadModel>(readModelKey)
+  await queue.remember(model, FAMILY_BOOK)
+  const cached = () => client.getQueryData<ReadModel>(readModelKey(FAMILY_BOOK))
   return { client, calls, queue, cached }
 }
 
@@ -61,7 +62,7 @@ describe('saveEdit', () => {
       ['a', 450],
       ['b', 450],
     ])
-    expect(client.getQueryState(readModelKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(readModelKey(FAMILY_BOOK))?.isInvalidated).toBe(true)
   })
 
   test('an Expense deleted on another phone leaves the list and the error is passed on', async () => {
@@ -91,7 +92,7 @@ describe('removeExpense', () => {
 
     expect(calls).toEqual(['DELETE /api/expenses?id=b'])
     expect(cached()?.expenses.map((e) => e.id)).toEqual(['a', 'c'])
-    expect(client.getQueryState(readModelKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(readModelKey(FAMILY_BOOK))?.isInvalidated).toBe(true)
   })
 
   test('an Expense already gone from the Ledger leaves the list too', async () => {

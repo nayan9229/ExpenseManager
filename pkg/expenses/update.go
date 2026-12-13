@@ -87,9 +87,13 @@ func (s Service) update(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "The body must be a JSON object with the Expense ID and the fields to change")
 		return
 	}
-	snap, err := s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Members, ledger.Categories)
+	snap, err := s.writeSnapshot(r)
 	if err != nil {
 		writeLedgerError(w, err)
+		return
+	}
+	if s.Book.KindMismatched(snap) {
+		s.Book.WriteKindMismatch(w)
 		return
 	}
 	stored, index, ok := ledger.FindExpense(snap.Rows[ledger.Expenses], req.ID)
@@ -103,7 +107,7 @@ func (s Service) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Ledger.Update(r.Context(), ledger.Expenses, index, expense.Row()); err != nil {
-		writeLedgerError(w, err)
+		s.writeBookError(w, r, err)
 		return
 	}
 	httpjson.Write(w, http.StatusOK, viewOf(expense))

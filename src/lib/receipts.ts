@@ -3,14 +3,21 @@
  * serves a Receipt's bytes or Drive's thumbnail through the server's token,
  * so no phone ever needs a Google login. Thumbnails are cached in Dexie by
  * file ID so the last five render offline.
+ *
+ * A Receipt is fetched through the Book whose Receipt Store holds it
+ * (ADR-0005). The thumbnail cache is shared by every Book: a Drive file ID
+ * is unique across them.
  */
 import { ApiError, normaliseReceiptNumber, type Expense } from './api'
+import { currentBook, withBook, type BookId } from './book'
 import { appDb, type CachedThumbnail, type ExpenseDb } from './db'
 
 export type ReceiptDeps = {
   db?: ExpenseDb
   fetchImpl?: typeof fetch
   now?: () => number
+  /** The Book whose Receipt Store holds the Receipt; the current Book when left out. */
+  book?: BookId
 }
 
 /**
@@ -28,10 +35,10 @@ export function receiptNumberLine(expense: Pick<Expense, 'receiptNumber'>): stri
   return number ? `No. ${number}` : null
 }
 
-/** The `receipt` function's URL for a file, or for its thumbnail. */
-export function receiptUrl(fileId: string, opts: { thumb?: boolean } = {}): string {
+/** The `receipt` function's URL for a file, or for its thumbnail, in `book` (the current Book when left out). */
+export function receiptUrl(fileId: string, opts: { thumb?: boolean; book?: BookId } = {}): string {
   const q = `id=${encodeURIComponent(fileId)}`
-  return `/api/receipt?${q}${opts.thumb ? '&thumb=1' : ''}`
+  return withBook(`/api/receipt?${q}${opts.thumb ? '&thumb=1' : ''}`, opts.book ?? currentBook())
 }
 
 async function errorOf(res: Response): Promise<ApiError> {
@@ -57,9 +64,10 @@ async function errorOf(res: Response): Promise<ApiError> {
  */
 export async function getThumbnail(fileId: string, deps: ReceiptDeps = {}): Promise<CachedThumbnail | null> {
   const db = deps.db ?? appDb()
+  const book = deps.book ?? currentBook()
   const cached = await db.thumbnails.get(fileId)
   if (cached) return cached
-  const res = await (deps.fetchImpl ?? fetch)(receiptUrl(fileId, { thumb: true }), { credentials: 'same-origin' })
+  const res = await (deps.fetchImpl ?? fetch)(receiptUrl(fileId, { thumb: true, book }), { credentials: 'same-origin' })
   if (!res.ok) {
     const err = await errorOf(res)
     // Drive makes thumbnails shortly after an upload; ask again next time.
@@ -100,13 +108,15 @@ export type ReceiptView =
  * network's TypeError.
  */
 export async function loadReceiptView(fileId: string, driveViewUrl: string, deps: ReceiptDeps = {}): Promise<ReceiptView> {
-  const cached = await getThumbnail(fileId, deps).catch(() => null)
+  // Read once: the thumbnail and the photo come from the same Book whatever is opened meanwhile.
+  const book = deps.book ?? currentBook()
+  const cached = await getThumbnail(fileId, { ...deps, book }).catch(() => null)
   const thumb = cached?.blob ?? null
   if (cached?.receiptType === PDF) return { kind: 'pdf', thumb, driveUrl: driveViewUrl }
 
   let res: Response
   try {
-    res = await (deps.fetchImpl ?? fetch)(receiptUrl(fileId), { credentials: 'same-origin' })
+    res = await (deps.fetchImpl ?? fetch)(receiptUrl(fileId, { book }), { credentials: 'same-origin' })
   } catch (err) {
     // Offline (fetch rejects with a TypeError): the cached thumbnail will do.
     if (thumb && err instanceof TypeError) return { kind: 'offline', thumb }

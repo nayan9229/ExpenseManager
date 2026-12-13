@@ -1,6 +1,7 @@
 import { IDBKeyRange, indexedDB } from 'fake-indexeddb'
 import { describe, expect, test } from 'vitest'
 import { ApiError, duplicateReceiptOf, type CreateExpenseInput, type Expense, type ReadModel } from './api'
+import { FAMILY_BOOK } from './book'
 import { ExpenseDb } from './db'
 import { lastHeardDisconnected } from './googleConnection'
 import { OfflineQueue, retryChoice } from './offlineQueue'
@@ -152,7 +153,7 @@ async function setup() {
       isOffline: () => false,
     })
   const queue = make()
-  await queue.remember(server0)
+  await queue.remember(server0, FAMILY_BOOK)
   const listed = async () => (await queue.readModel())?.expenses.map((e) => e.id)
   return { db, server, queue, make, retries, puts, listed }
 }
@@ -559,7 +560,7 @@ describe('saving with signal', () => {
     const db = freshDb()
     const hanging: typeof fetch = () => new Promise(() => {})
     const queue = new OfflineQueue({ db, fetchImpl: hanging, saveWaitMs: 5, retryLater: () => {} })
-    await queue.remember(server0)
+    await queue.remember(server0, FAMILY_BOOK)
 
     const saved = await queue.save({ kind: 'create', payload: input('new-1') })
 
@@ -600,7 +601,7 @@ describe('a slow server', () => {
     const db = freshDb()
     const hanging: typeof fetch = () => new Promise(() => {})
     const queue = new OfflineQueue({ db, fetchImpl: hanging, isOffline: () => false, retryLater: () => {} })
-    await queue.remember(server0)
+    await queue.remember(server0, FAMILY_BOOK)
 
     const started = Date.now()
     const saved = await queue.save({ kind: 'create', payload: input('new-1') })
@@ -628,7 +629,7 @@ describe('a slow server', () => {
       return server.fetchImpl(input, init)
     }
     const queue = new OfflineQueue({ db, fetchImpl: slow, saveWaitMs: 5, isOffline: () => false, retryLater: () => {} })
-    await queue.remember(server0)
+    await queue.remember(server0, FAMILY_BOOK)
 
     const saved = await queue.save({ kind: 'create', payload: input('new-1', { fileHash: 'ab12', driveFileId: 'f1' }) })
     expect(saved.queued).toBe(true)
@@ -647,7 +648,7 @@ describe('a slow server', () => {
   })
 
   test('any other refusal is retried as it is', () => {
-    const base = { seq: 1, expenseId: 'e', queuedAt: '', attempts: 1, state: 'needs-attention' as const }
+    const base = { seq: 1, expenseId: 'e', book: 'family', queuedAt: '', attempts: 1, state: 'needs-attention' as const }
     const refused = { ...base, kind: 'delete' as const, payload: { id: 'e' }, lastError: { status: 422, code: 'INVALID_NOTE', message: 'Too long' } }
     expect(retryChoice(refused)).toEqual({ label: 'Retry', force: false })
   })

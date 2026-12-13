@@ -137,9 +137,13 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "The body must be a JSON Expense")
 		return
 	}
-	snap, err := s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Members, ledger.Categories)
+	snap, err := s.writeSnapshot(r)
 	if err != nil {
 		writeLedgerError(w, err)
+		return
+	}
+	if s.Book.KindMismatched(snap) {
+		s.Book.WriteKindMismatch(w)
 		return
 	}
 	// Idempotent replay first: a create the client retried after a lost
@@ -163,7 +167,7 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Ledger.Append(r.Context(), ledger.Expenses, [][]string{expense.Row()}); err != nil {
-		writeLedgerError(w, err)
+		s.writeBookError(w, r, err)
 		return
 	}
 	httpjson.Write(w, http.StatusCreated, viewOf(expense))
@@ -178,4 +182,12 @@ func writeLedgerError(w http.ResponseWriter, err error) {
 		return
 	}
 	googleerror.Write(w, err)
+}
+
+// writeBookError answers a failure of the Book's own Ledger or Receipt
+// Store: explained first (deps.Book.Explain), so a Book whose folder cannot
+// be reached answers BOOK_UNREACHABLE on every path, then mapped as
+// writeLedgerError maps it. Family's failures pass through unchanged.
+func (s Service) writeBookError(w http.ResponseWriter, r *http.Request, err error) {
+	writeLedgerError(w, s.Book.Explain(r.Context(), err))
 }
