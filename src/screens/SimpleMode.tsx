@@ -12,6 +12,7 @@ import { VoiceEntry, type VoiceResult } from '../components/VoiceEntry'
 import type { Category, Expense, Member, ReadModel } from '../lib/api'
 import { useCurrentBook } from '../lib/book'
 import { bookKind } from '../lib/bookList'
+import { switchableBooks } from '../lib/bookSwitch'
 import { receiptNumberLine } from '../lib/receipts'
 import { dismissInstallHint, installHintDismissed } from '../lib/device'
 import { canEdit } from '../lib/editExpense'
@@ -74,6 +75,7 @@ export function SimpleMode({
   const waiting = waitingStates(queue)
   const googleDisconnected = lastHeardDisconnected(loadError, queue)
   const [viewing, setViewing] = useState<Expense | null>(null)
+  const book = useCurrentBook()
   const look = useBookLook()
 
   return (
@@ -138,7 +140,7 @@ export function SimpleMode({
         )}
       </p>
 
-      <OfflineQueuePanel items={queue} expenses={expenses} />
+      <OfflineQueuePanel items={queue} expenses={expenses} book={book} openable={switchableBooks(bookList, member.role)} />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-xl font-bold">Your last five</h2>
