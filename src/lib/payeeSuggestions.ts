@@ -1,7 +1,7 @@
 /**
  * Payee suggestions (spec "Payee", user story 58): as a Member types a
  * Payee in a Whole Book, the Payees already used in that Book are offered,
- * so one contractor is not spelled five ways. They come only from what the
+ * so one Payee is not spelled five ways. They come only from what the
  * device already holds for the Book, so they work offline and cost no
  * request.
  */

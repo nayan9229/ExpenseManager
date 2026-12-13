@@ -17,8 +17,8 @@ const ramesh: Member = {
 const category = (name: string): Category => ({ name, emoji: '📦', colorHex: '#6E7250', monthlyBudgetLimit: 0, visibleToRoles: ['all'] })
 const homeBuild = ['Cement & Concrete', 'Steel', 'Labour', 'Other'].map(category)
 
-/** A clear steel invoice from a supplier, paid by UPI. */
-const steelInvoice: OcrResult = {
+/** A clear steel Receipt from its Payee, paid by UPI. */
+const steelReceipt: OcrResult = {
   merchant: 'Sharma Steel Traders',
   expenseDate: '2026-12-12',
   totalAmount: 48500,
@@ -37,7 +37,7 @@ const prefill = (result: OcrResult) => prefillFromOcr(result, base, homeBuild, t
 
 describe('Scan in a Whole Book', () => {
   test("OCR's merchant reading prefills the Payee instead of the note; the note keeps what was bought", () => {
-    const { draft, highlight } = prefill(steelInvoice)
+    const { draft, highlight } = prefill(steelReceipt)
 
     expect(draft).toEqual({
       ...base,
@@ -55,7 +55,7 @@ describe('Scan in a Whole Book', () => {
 
 describe('Scan in a Whole Book: a merchant reading to check', () => {
   test('a merchant the model was unsure of fills the Payee and highlights it, not the note', () => {
-    const { draft, highlight } = prefill({ ...steelInvoice, confidence: { ...steelInvoice.confidence, merchant: 0.59 } })
+    const { draft, highlight } = prefill({ ...steelReceipt, confidence: { ...steelReceipt.confidence, merchant: 0.59 } })
 
     expect(draft.payee).toBe('Sharma Steel Traders')
     expect(highlight).toEqual({ payee: true })
@@ -63,7 +63,7 @@ describe('Scan in a Whole Book: a merchant reading to check', () => {
 
   test('no merchant read leaves the Payee empty and highlighted; the note is what was bought', () => {
     for (const merchant of [null, '', '   ']) {
-      const { draft, highlight } = prefill({ ...steelInvoice, merchant, confidence: { ...steelInvoice.confidence, merchant: 0 } })
+      const { draft, highlight } = prefill({ ...steelReceipt, merchant, confidence: { ...steelReceipt.confidence, merchant: 0 } })
 
       expect(draft.payee).toBeUndefined()
       expect(draft.note).toBe('TMT bars 12mm, binding wire')
@@ -74,19 +74,19 @@ describe('Scan in a Whole Book: a merchant reading to check', () => {
 
 describe('Scan in a Whole Book: the Payee as the Ledger keeps it', () => {
   test('the merchant is trimmed and its inner spaces collapsed', () => {
-    expect(prefill({ ...steelInvoice, merchant: '  Sharma   Steel\nTraders ' }).draft.payee).toBe('Sharma Steel Traders')
+    expect(prefill({ ...steelReceipt, merchant: '  Sharma   Steel\nTraders ' }).draft.payee).toBe('Sharma Steel Traders')
   })
 
   test('a merchant longer than 80 characters is cut to the 80 the Ledger takes, counted in characters', () => {
-    expect(prefill({ ...steelInvoice, merchant: 'A'.repeat(100) }).draft.payee).toBe('A'.repeat(80))
+    expect(prefill({ ...steelReceipt, merchant: 'A'.repeat(100) }).draft.payee).toBe('A'.repeat(80))
     // 'श्री ' is five characters, so the 80th is a space: it is not kept.
-    expect(prefill({ ...steelInvoice, merchant: 'श्री '.repeat(30) }).draft.payee).toBe('श्री '.repeat(16).trim())
+    expect(prefill({ ...steelReceipt, merchant: 'श्री '.repeat(30) }).draft.payee).toBe('श्री '.repeat(16).trim())
   })
 })
 
 describe('Scan in a Monthly Book', () => {
   test('the merchant goes to the note as today, and no Payee is set', () => {
-    const { draft, highlight } = prefillFromOcr(steelInvoice, base, homeBuild, today, 'monthly')
+    const { draft, highlight } = prefillFromOcr(steelReceipt, base, homeBuild, today, 'monthly')
 
     expect(draft.note).toBe('Sharma Steel Traders: TMT bars 12mm, binding wire')
     expect(draft).not.toHaveProperty('payee')
