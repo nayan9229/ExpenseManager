@@ -1,7 +1,8 @@
-import { Check, CircleCheck, CircleDashed, Info, Mic, RefreshCw, TriangleAlert } from 'lucide-react'
+import { Check, Mic, RotateCw } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BookLookProvider } from './components/BookLook'
 import { Button } from './components/Button'
+import { Notice, Page, PageHeader, Sheet, Spinner } from './components/ui'
 import type { VoiceResult } from './components/VoiceEntry'
 import { ApiError, getSessionState, type Expense } from './lib/api'
 import { setBusy } from './lib/appUpdate'
@@ -17,7 +18,7 @@ import { reconnectOutcomeMessage, type ReconnectOutcome } from './lib/googleConn
 import { queryClient, readModelKey, setRoleOnScreen, useReadModel } from './lib/readModel'
 import { afterReconnect, landedReconnectOutcome, useGoogleConnection } from './lib/reconnect'
 import { AdminMode } from './screens/AdminMode'
-import { Gatekeeper } from './screens/Gatekeeper'
+import { Gatekeeper, PlainHeader, PlainMark } from './screens/Gatekeeper'
 import { PairDevice } from './screens/PairDevice'
 import { MemberPicker } from './screens/MemberPicker'
 import { EditExpense } from './screens/EditExpense'
@@ -101,10 +102,11 @@ export default function App() {
   )
 }
 
+/** A good outcome reads as success, a plain one as news, a bad one as an alert (Notice's tones carry the inks). */
 const noticeLook = {
-  good: { role: 'status', icon: CircleCheck, color: 'text-olive-sage' },
-  plain: { role: 'status', icon: Info, color: 'text-brass' },
-  bad: { role: 'alert', icon: TriangleAlert, color: 'text-terracotta' },
+  good: { role: 'status', tone: 'success' },
+  plain: { role: 'status', tone: 'info' },
+  bad: { role: 'alert', tone: 'alert' },
 } as const
 
 /**
@@ -124,17 +126,21 @@ function ReconnectNotice({ outcome, paired, onDismiss }: { outcome: ReconnectOut
     if (reconnected) void afterReconnect()
   }, [reconnected])
 
+  // Laid above the screen, in the same column, with room for the notch.
   return (
-    <div className="mx-auto w-full max-w-md px-5 pt-5">
-      <section role={look.role} className="flex flex-col gap-4 rounded-3xl border-4 border-sand bg-warm-white p-5">
-        <p className="flex items-start gap-3 text-lg">
-          <look.icon aria-hidden="true" className={`mt-0.5 size-7 shrink-0 ${look.color}`} />
-          <span className="min-w-0 break-words">{message.text}</span>
-        </p>
-        <Button icon={Check} variant="secondary" onClick={onDismiss} className="w-full">
-          OK
-        </Button>
-      </section>
+    <div className="safe-x mx-auto w-full max-w-md pt-[max(1.25rem,env(safe-area-inset-top))]">
+      <Notice
+        role={look.role}
+        tone={look.tone}
+        boxed
+        action={
+          <Button icon={Check} variant="secondary" onClick={onDismiss} className="w-full">
+            OK
+          </Button>
+        }
+      >
+        <span className="break-words">{message.text}</span>
+      </Notice>
     </div>
   )
 }
@@ -360,53 +366,54 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
 function VoiceNotice({ result }: { result: VoiceResult }) {
   if (result.kind === 'failed') {
     return (
-      <p role="alert" className="flex items-start gap-3 text-lg text-terracotta">
-        <TriangleAlert aria-hidden="true" className="mt-0.5 size-7 shrink-0" />
+      <Notice role="alert" tone="alert">
         {result.message}
-      </p>
+      </Notice>
     )
   }
   return (
-    <p role="status" className="flex items-start gap-3 rounded-2xl bg-sand p-4 text-lg">
-      <Mic aria-hidden="true" className="mt-0.5 size-7 shrink-0 text-olive-sage" />
-      <span>
-        Heard “{result.transcript}”. Check it and tap Save.
-      </span>
-    </p>
+    <Notice role="status" tone="info" icon={Mic} boxed>
+      Heard “{result.transcript}”. Check it and tap Save.
+    </Notice>
   )
 }
 
+/**
+ * While the app opens or loads: the app's name and what is happening, set
+ * quietly in the middle of the page. Neutral, because the Book that will
+ * open is not known yet (or is being left).
+ */
 function Splash({ label }: { label: string }) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-5 py-10">
-      <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">Family Expenses</p>
-      <p aria-live="polite" className="flex items-center gap-3 text-xl">
-        <CircleDashed aria-hidden="true" className="size-8 shrink-0 animate-spin text-brass" />
+    <main className="safe-x mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center gap-5">
+      <PlainMark>Family Expenses</PlainMark>
+      <p aria-live="polite" className="flex items-center gap-3 font-figures text-[1.6rem] font-medium text-ink-deep">
+        <Spinner className="size-7 text-ink-soft" />
         {label}
       </p>
     </main>
   )
 }
 
+/** The pairing check got no answer, and nothing is kept on this device to show instead. */
 function Unreachable({ onRetry }: { onRetry: () => void }) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-10">
-      <header className="flex flex-col gap-2">
-        <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">Family Expenses</p>
-        <h1 className="text-3xl font-bold leading-tight">Could not reach the server</h1>
-      </header>
-      <p role="alert" className="flex items-start gap-3 text-xl text-terracotta">
-        <TriangleAlert aria-hidden="true" className="mt-1 size-8 shrink-0" />
+    <Page>
+      <PlainHeader kicker="Family Expenses" title="Could not reach the server" />
+      <Notice role="alert" tone="alert" boxed>
         Check the connection and try again.
-      </p>
-      <Button icon={RefreshCw} onClick={onRetry} className="w-full">
+      </Notice>
+      <Button icon={RotateCw} onClick={onRetry} className="w-full">
         Try again
       </Button>
-    </main>
+    </Page>
   )
 }
 
-/** The read model (or Bootstrap before it) failed with a definite answer. */
+/**
+ * The read model (or Bootstrap before it) failed with a definite answer.
+ * Inside a paired app, so the head carries the open Book's own mark.
+ */
 function LoadFailed({ error, onRetry }: { error: Error; onRetry: () => void }) {
   const misconfigured = error instanceof ApiError && error.code === 'SERVER_MISCONFIGURED'
   const title = misconfigured ? 'The server is not set up yet' : 'Could not load the Household'
@@ -414,19 +421,19 @@ function LoadFailed({ error, onRetry }: { error: Error; onRetry: () => void }) {
     ? 'The Admin needs to finish the setup guide and add the Google settings to the deployment.'
     : 'Check the connection and try again.'
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-10">
-      <header className="flex flex-col gap-2">
-        <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">Family Expenses</p>
-        <h1 className="text-3xl font-bold leading-tight">{title}</h1>
-      </header>
-      <p role="alert" className="flex items-start gap-3 text-xl text-terracotta">
-        <TriangleAlert aria-hidden="true" className="mt-1 size-8 shrink-0" />
-        {hint}
-      </p>
-      <p className="break-words rounded-2xl bg-sand p-4 text-base">{error.message}</p>
-      <Button icon={RefreshCw} onClick={onRetry} className="w-full">
+    <Page>
+      <PageHeader title={title} />
+      <div className="flex flex-col gap-3">
+        <Notice role="alert" tone="alert" boxed>
+          {hint}
+        </Notice>
+        <Sheet pad={false} className="p-4">
+          <p className="text-base break-words text-ink-soft">{error.message}</p>
+        </Sheet>
+      </div>
+      <Button icon={RotateCw} onClick={onRetry} className="w-full">
         Try again
       </Button>
-    </main>
+    </Page>
   )
 }

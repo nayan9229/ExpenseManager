@@ -3,7 +3,7 @@
  * always has, any other Book with its own name and its accent on the header
  * name and the primary buttons, so it is hard to log into the wrong one.
  *
- * Only the palette's six colours exist (`src/app.css`). Olive is Family's
+ * Only the palette's six hues exist (`src/app.css`). Olive is Family's
  * alone; another Book is `brass` or `mocha`; terracotta keeps its one
  * meaning, alerts and over Budget, in every Book.
  */
@@ -28,17 +28,18 @@ export function bookLook(model: Pick<ReadModel, 'books'>, book: BookId): BookLoo
 }
 
 /**
- * The classes an accent gives the header name and the primary buttons.
- * Family's are exactly those it had before Books. Brass carries mocha text:
- * it reads better on brass than Warm White does.
+ * The classes an accent gives the Book's mark (the ribbon beside its name),
+ * the header name, and the primary buttons. Every text colour here reads at
+ * 4.5:1 or better: the name uses the accent's `-ink` tone, and brass buttons
+ * carry ink-deep, which reads on brass where Warm White does not.
  */
-export function lookClasses(accent: Accent): { headerText: string; primaryButton: string } {
+export function lookClasses(accent: Accent): { mark: string; headerText: string; primaryButton: string } {
   switch (accent) {
     case 'olive':
-      return { headerText: 'text-olive-sage', primaryButton: 'bg-mocha text-warm-white' }
+      return { mark: 'bg-olive-sage', headerText: 'text-olive-ink', primaryButton: 'bg-mocha text-warm-white' }
     case 'brass':
-      return { headerText: 'text-brass', primaryButton: 'bg-brass text-mocha' }
+      return { mark: 'bg-brass', headerText: 'text-brass-ink', primaryButton: 'bg-brass text-ink-deep' }
     case 'mocha':
-      return { headerText: 'text-mocha', primaryButton: 'bg-mocha text-warm-white' }
+      return { mark: 'bg-mocha', headerText: 'text-mocha', primaryButton: 'bg-mocha text-warm-white' }
   }
 }

@@ -1,4 +1,4 @@
-import { Check, CloudOff, RefreshCw, Trash2, TriangleAlert } from 'lucide-react'
+import { Check, CircleAlert, CloudOff, RotateCw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { Expense } from '../lib/api'
 import type { BookId } from '../lib/book'
@@ -9,6 +9,7 @@ import { discardQueued, retryQueued } from '../lib/readModel'
 import { formatRupees } from '../lib/rupees'
 import { waitingView, type Viewer } from '../lib/waitingItems'
 import { Button } from './Button'
+import { Notice, Sheet, Tag } from './ui'
 
 /** The badge copy (user stories 41, 42, 46). */
 export const SAVED_ON_PHONE = 'Saved on phone, will sync when online'
@@ -18,17 +19,15 @@ export const NEEDS_ATTENTION = 'Needs attention'
 export function QueueBadge({ state }: { state: QueueState }) {
   if (state === 'needs-attention') {
     return (
-      <span className="inline-flex items-center gap-2 rounded-xl border-2 border-terracotta px-3 py-0.5 text-terracotta">
-        <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
+      <Tag tone="alert" icon={CircleAlert}>
         {NEEDS_ATTENTION}
-      </span>
+      </Tag>
     )
   }
   return (
-    <span className="flex w-full items-start gap-2 rounded-xl border-2 border-olive-sage px-3 py-0.5">
-      <CloudOff aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+    <Tag icon={CloudOff} wrap>
       {SAVED_ON_PHONE}
-    </span>
+    </Tag>
   )
 }
 
@@ -86,41 +85,50 @@ export function OfflineQueuePanel({
   return (
     <section aria-label="Saved on this phone" className="flex flex-col gap-3">
       {pending > 0 && (
-        <p role="status" className="flex items-center gap-3 rounded-2xl bg-sand p-4 text-lg">
-          <CloudOff aria-hidden="true" className="size-7 shrink-0 text-olive-sage" />
+        <Notice role="status" tone="offline" icon={CloudOff} boxed>
           {changes(pending)} saved on phone, will sync when online.
-        </p>
+        </Notice>
       )}
       {elsewhere.map(({ book: where, count }) => (
-        <p key={where} role="status" className="flex items-start gap-3 rounded-2xl bg-sand p-4 text-lg">
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-7 shrink-0 text-terracotta" />
+        <Notice key={where} role="status" tone="alert" boxed>
           {changes(count)} in {openable.find((b) => b.id === where)?.name ?? 'Family'} {count === 1 ? 'needs' : 'need'} attention.
-        </p>
+        </Notice>
       ))}
       {refused.map((item) => {
         const seq = item.seq ?? 0
         const choice = retryChoice(item)
         return (
-          <div key={seq} role="alert" className="flex flex-col gap-3 rounded-2xl border-4 border-terracotta bg-warm-white p-4">
-            <p className="flex items-start gap-3 text-xl font-bold">
-              <TriangleAlert aria-hidden="true" className="mt-0.5 size-7 shrink-0 text-terracotta" />
-              {NEEDS_ATTENTION}
-            </p>
-            <p className="text-lg font-semibold">{describe(item, expenses)}</p>
-            {item.book !== book && <p className="text-lg">Logged in another Book.</p>}
-            <p className="break-words text-lg">{refusalMessage(item)}</p>
-            <Button
-              icon={choice.force ? Check : RefreshCw}
-              disabled={busy !== null}
-              onClick={() => void act(seq, () => retryQueued(seq, { force: choice.force }))}
-              className="w-full"
-            >
-              {busy === seq ? 'Sending…' : choice.label}
-            </Button>
-            <Button icon={Trash2} variant="secondary" disabled={busy !== null} onClick={() => void act(seq, () => discardQueued(seq))} className="w-full">
-              Discard
-            </Button>
-          </div>
+          <Sheet key={seq} role="alert" tone="alert" className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <p className="flex items-center gap-2.5 text-lg font-bold text-terracotta-ink">
+                <CircleAlert aria-hidden="true" className="size-6 shrink-0" strokeWidth={2.25} />
+                {NEEDS_ATTENTION}
+              </p>
+              <p className="text-xl leading-snug font-semibold text-ink-deep">{describe(item, expenses)}</p>
+              {item.book !== book && <p className="text-lg text-ink-soft">Logged in another Book.</p>}
+              <p className="text-lg break-words">{refusalMessage(item)}</p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Button
+                icon={choice.force ? Check : RotateCw}
+                busy={busy === seq}
+                disabled={busy !== null}
+                onClick={() => void act(seq, () => retryQueued(seq, { force: choice.force }))}
+                className="grow basis-40"
+              >
+                {busy === seq ? 'Sending…' : choice.label}
+              </Button>
+              <Button
+                icon={Trash2}
+                variant="secondary"
+                disabled={busy !== null}
+                onClick={() => void act(seq, () => discardQueued(seq))}
+                className="grow basis-40"
+              >
+                Discard
+              </Button>
+            </div>
+          </Sheet>
         )
       })}
     </section>
