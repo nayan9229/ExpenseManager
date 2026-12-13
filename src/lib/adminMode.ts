@@ -189,7 +189,15 @@ export function prefillFromRule(rule: RecurringRule, dueDate: string, categories
   }
 }
 
-const TAB_ORDER = ['Expenses', 'Members', 'Categories', 'Recurring_Rules']
+const TAB_ORDER = ['Expenses', 'Members', 'Categories', 'Recurring_Rules', 'Books']
+/** Tabs a Ledger made before they existed never had: Repair adds them, it does not recreate them. */
+const ADDED_LATER = new Set(['Books'])
+const COUNT_WORDS: Record<number, string> = { 2: 'two', 3: 'three', 4: 'four', 5: 'five' }
+/** "its five tabs", counting the tabs the server says this Ledger has. */
+const itsTabs = (report: BootstrapReport) => {
+  const word = COUNT_WORDS[Object.keys(report.tabs).length]
+  return word ? `its ${word} tabs` : 'its tabs'
+}
 const ROW_NAMES: Record<string, [string, string]> = {
   Expenses: ['Expense', 'Expenses'],
   Members: ['Member', 'Members'],
@@ -204,9 +212,11 @@ export function repairSummary(report: BootstrapReport): string[] {
   if (report.receiptsFolder.created) lines.push('Recreated the Receipts folder in Drive.')
   const tabs = Object.keys(report.tabs).sort((a, b) => TAB_ORDER.indexOf(a) - TAB_ORDER.indexOf(b))
   if (report.ledger.created) {
-    lines.push('Created a new Ledger with its four tabs.')
+    lines.push(`Created a new Ledger with ${itsTabs(report)}.`)
   } else {
-    for (const tab of tabs) if (report.tabs[tab]?.created) lines.push(`Recreated the ${tabName(tab)} tab.`)
+    for (const tab of tabs) {
+      if (report.tabs[tab]?.created) lines.push(`${ADDED_LATER.has(tab) ? 'Added' : 'Recreated'} the ${tabName(tab)} tab.`)
+    }
   }
   const seeded = Object.keys(report.seeded).sort((a, b) => TAB_ORDER.indexOf(a) - TAB_ORDER.indexOf(b))
   for (const tab of seeded) {
@@ -221,7 +231,7 @@ export function repairSummary(report: BootstrapReport): string[] {
   for (const { tab, added } of extended) {
     lines.push(`Added the ${added.join(', ')} column${added.length === 1 ? '' : 's'} to the ${tabName(tab)} tab.`)
   }
-  return lines.length > 0 ? lines : ['Nothing was missing. The Receipts folder, the Ledger and its four tabs are all there.']
+  return lines.length > 0 ? lines : [`Nothing was missing. The Receipts folder, the Ledger and ${itsTabs(report)} are all there.`]
 }
 
 /** What Repair found wrong but would not overwrite: the server's sentence for each tab. */
