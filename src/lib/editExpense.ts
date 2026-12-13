@@ -2,7 +2,8 @@
  * Editing and deleting an Expense (user stories 53 to 56): who may, and
  * the bridge between a stored Expense and the Quick Expense form's draft.
  */
-import { isActive, normaliseReceiptNumber, type Expense, type Member, type UpdateExpenseInput } from './api'
+import { isActive, normaliseReceiptNumber, type BookKind, type Expense, type Member, type UpdateExpenseInput } from './api'
+import { normalisePayee } from './payee'
 import type { ExpenseDraft } from './quickExpense'
 
 /**
@@ -15,8 +16,12 @@ export function canEdit(member: Member, expense: Expense): boolean {
   return member.role === 'admin' || expense.loggedBy === member.memberId
 }
 
-/** The form's starting values for an existing Expense. */
-export function draftFromExpense(expense: Expense): ExpenseDraft {
+/**
+ * The form's starting values for an existing Expense of a Book of `kind`.
+ * Only a Whole Book's draft carries the Payee, so a Monthly Book's edit
+ * sends exactly what it sent before Payee.
+ */
+export function draftFromExpense(expense: Expense, kind: BookKind = 'monthly'): ExpenseDraft {
   return {
     amount: expense.amount,
     category: expense.category,
@@ -27,6 +32,8 @@ export function draftFromExpense(expense: Expense): ExpenseDraft {
     paidBy: expense.paidBy,
     // Absent on a copy from an older server: left out, so Save cannot wipe a Receipt No. it never saw.
     ...(expense.receiptNumber === undefined ? {} : { receiptNumber: expense.receiptNumber }),
+    // Likewise a Payee: left out when the copy predates it, so Save cannot wipe one.
+    ...(kind === 'whole' && expense.payee !== undefined ? { payee: expense.payee } : {}),
   }
 }
 
@@ -43,5 +50,7 @@ export function toUpdateInput(draft: ExpenseDraft, id: string): UpdateExpenseInp
     reimbursementStatus: draft.reimbursementStatus,
     // Blank is sent as '' so Save clears a Receipt No. the Member deleted.
     ...(draft.receiptNumber === undefined ? {} : { receiptNumber: normaliseReceiptNumber(draft.receiptNumber) ?? '' }),
+    // Blank is sent as '' so Save clears a Payee the Member deleted.
+    ...(draft.payee === undefined ? {} : { payee: normalisePayee(draft.payee) ?? '' }),
   }
 }

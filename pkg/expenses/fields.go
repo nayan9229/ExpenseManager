@@ -89,6 +89,23 @@ func checkReceiptNumber(s string) (string, *ValidationError) {
 	return number, nil
 }
 
+// checkPayee trims a Payee and collapses the spaces inside it; blank means
+// none.
+func checkPayee(s string) (string, *ValidationError) {
+	payee := strings.Join(strings.Fields(s), " ")
+	if utf8.RuneCountInString(payee) > ledger.MaxPayeeLength {
+		return "", invalid("INVALID_PAYEE", "The Payee can be at most %d characters", ledger.MaxPayeeLength)
+	}
+	return payee, nil
+}
+
+// keepsPayee reports whether the request's Book records a Payee: a Whole
+// Book does; a Monthly Book (Family included) ignores whatever Payee the
+// device sent, without checking it, so it stores none.
+func (s Service) keepsPayee() bool {
+	return s.Book.Kind == ledger.KindWhole
+}
+
 func findMember(members []ledger.Member, id string) (string, bool) {
 	id = strings.TrimSpace(id)
 	for _, m := range members {

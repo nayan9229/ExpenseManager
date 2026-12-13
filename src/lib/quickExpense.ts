@@ -8,6 +8,7 @@
  */
 import { isActive, MAX_RECEIPT_NUMBER, normaliseReceiptNumber, visibleTo, type Category, type CreateExpenseInput, type Expense, type Member, type PaymentMethod, type ReimbursementStatus, type Role } from './api'
 import { addDays } from './istDate'
+import { fitPayee, MAX_PAYEE, normalisePayee } from './payee'
 
 /** Everything the Quick Expense form edits. */
 export type ExpenseDraft = {
@@ -27,6 +28,12 @@ export type ExpenseDraft = {
    * screen only; Quick Expense and voice never set it. Blank means none.
    */
   receiptNumber?: string
+  /**
+   * Who was paid (GLOSSARY: Payee), in a Whole Book only: the form shows it
+   * on Quick Expense, Scan and Edit there, and nothing else sets it (voice
+   * never does). Absent or blank means none.
+   */
+  payee?: string
 }
 
 /**
@@ -98,14 +105,20 @@ export function draftProblem(draft: ExpenseDraft, today: string): string | null 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.expenseDate)) return 'Pick a date'
   if (draft.expenseDate > addDays(today, 1)) return 'The date cannot be after tomorrow'
   if ((normaliseReceiptNumber(draft.receiptNumber)?.length ?? 0) > MAX_RECEIPT_NUMBER) return `The Receipt No. can be at most ${MAX_RECEIPT_NUMBER} characters`
+  if (fitPayee(draft.payee).tooLong) return `The Payee can be at most ${MAX_PAYEE} characters`
   return null
 }
 
-/** The create request for a saveable draft; a Receipt No. only when there is one (Scan). */
+/**
+ * The create request for a saveable draft; a Receipt No. only when there is
+ * one (Scan), a Payee only when there is one (a Whole Book).
+ */
 export function toCreateInput(draft: ExpenseDraft, loggedBy: string, id: string): CreateExpenseInput {
   const receiptNumber = normaliseReceiptNumber(draft.receiptNumber)
+  const payee = normalisePayee(draft.payee)
   return {
     ...(receiptNumber ? { receiptNumber } : {}),
+    ...(payee ? { payee } : {}),
     id,
     expenseDate: draft.expenseDate,
     loggedBy,

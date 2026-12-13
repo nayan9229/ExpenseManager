@@ -130,6 +130,10 @@ func (api *fakeSheetsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPut {
 				_, cellRef, _ := strings.Cut(ref, "!")
 				n, _ := strconv.Atoi(strings.TrimPrefix(cellRef, "A"))
+				// Only the cells sent are written.
+				if kept := api.tabs[tab][n-1]; len(stored) < len(kept) {
+					stored = append(stored, kept[len(stored):]...)
+				}
 				api.tabs[tab][n-1] = stored
 			} else {
 				api.tabs[tab] = append(api.tabs[tab], stored)
@@ -278,5 +282,77 @@ func TestAnEditedReceiptNumberRoundTripsExactly(t *testing.T) {
 		if got := ParseExpenses(snap.Rows[Expenses]); len(got) != 1 || got[0].ReceiptNumber != n {
 			t.Errorf("Receipt Number %q read back after an edit as %+v", n, got)
 		}
+	}
+}
+
+// A Payee is text whatever it looks like: a shop called `24x7`, a PAN-like
+// `007`, a date-like `1-12`, or `=` typed by mistake. It round-trips
+// exactly through Append, Update and Read, as a Receipt Number does.
+func TestAPayeeIsAlwaysStoredAsText(t *testing.T) {
+	api, ledger := newFakeSheetsAPI(t)
+	ctx := context.Background()
+	e := sampleExpense()
+	payees := []string{"007", "1-12", "1e3", "=HYPERLINK(\"x\")", "+91 98765", "'Raju", "Sharma Steel", ""}
+
+	for i, p := range payees {
+		e.ID = "id-" + strconv.Itoa(i)
+		e.Payee = p
+		if err := ledger.Append(ctx, Expenses, [][]string{e.Row()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.ID = "id-0"
+	e.Payee = "0042"
+	if err := ledger.Update(ctx, Expenses, 0, e.Row()); err != nil {
+		t.Fatal(err)
+	}
+	payees[0] = "0042"
+
+	if len(api.formulas) != 0 {
+		t.Errorf("Sheets evaluated formulas %q", api.formulas)
+	}
+	for i, p := range payees {
+		stored := api.tabs[string(Expenses)][i+1][17]
+		if p == "" {
+			if stored != nil {
+				t.Errorf("blank Payee stored as %#v, want an empty cell", stored)
+			}
+			continue
+		}
+		if stored != p {
+			t.Errorf("Payee %q stored as %#v, want the text %q", p, stored, p)
+		}
+	}
+	snap, err := ledger.Read(ctx, Expenses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, got := range ParseExpenses(snap.Rows[Expenses]) {
+		if got.Payee != payees[i] {
+			t.Errorf("Payee %d read back as %q, want %q", i, got.Payee, payees[i])
+		}
+	}
+}
+
+// A row written shorter than the tab touches only its own cells: a Monthly
+// Book's edit leaves out the Payee column, so whatever the Admin typed there
+// by hand stays exactly as it was.
+func TestAnUpdateShorterThanTheTabLeavesTheCellsAfterIt(t *testing.T) {
+	api, ledger := newFakeSheetsAPI(t)
+	ctx := context.Background()
+	e := sampleExpense()
+	api.tabs[string(Expenses)] = append(api.tabs[string(Expenses)], append(toAny(e.Row()[:17]), "  Dr. Mehta  Clinic "))
+
+	e.MerchantNote = "tablets"
+	if err := ledger.Update(ctx, Expenses, 0, e.Row()[:17]); err != nil {
+		t.Fatal(err)
+	}
+
+	row := api.tabs[string(Expenses)][1]
+	if row[9] != "tablets" {
+		t.Errorf("note cell = %#v, want tablets", row[9])
+	}
+	if len(row) != 18 || row[17] != "  Dr. Mehta  Clinic " {
+		t.Errorf("row = %#v, want the Payee cell as typed", row)
 	}
 }

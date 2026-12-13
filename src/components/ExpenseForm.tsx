@@ -3,6 +3,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { MAX_RECEIPT_NUMBER, PAYMENT_METHODS, type Category, type Expense, type Member, type ReimbursementStatus } from '../lib/api'
 import { addDays, dayLabel } from '../lib/istDate'
 import { pressKey, type Digit, type KeypadKey } from '../lib/keypad'
+import { suggestPayees } from '../lib/payeeSuggestions'
 import { draftProblem, findDuplicate, visibleCategories, type ExpenseDraft } from '../lib/quickExpense'
 import { formatRupees } from '../lib/rupees'
 import { Button } from './Button'
@@ -60,6 +61,18 @@ export type ExpenseFormProps = {
    * Quick Expense, whose Expenses have no Receipt).
    */
   receiptNumberField?: boolean
+  /**
+   * Shows the "Payee" field (GLOSSARY: Payee): true in a Whole Book on
+   * Quick Expense, Scan and Edit; never in a Monthly Book. The screen
+   * decides with `bookKind(model, book) === 'whole'`.
+   */
+  payeeField?: boolean
+  /**
+   * The Payees already used in the Book, most recently used first
+   * (`usePayeeForm`): the ones matching what is typed are offered under
+   * the Payee field.
+   */
+  payees?: readonly string[]
 }
 
 /** "Check this" beside a highlighted field's title. */
@@ -69,6 +82,61 @@ function CheckThis() {
       <ScanEye aria-hidden="true" className="size-5 shrink-0 text-brass" />
       Please check
     </span>
+  )
+}
+
+/**
+ * The Payee input: optional, free text, checked against MAX_PAYEE by
+ * `draftProblem` on Save. Under it, the Payees already used in the Book
+ * that match what is typed (`suggestPayees`); tapping one puts it in the
+ * field, spelled as it was last used.
+ */
+function PayeeField({
+  id,
+  value,
+  title,
+  payees,
+  onChange,
+}: {
+  id: string
+  value: string
+  title: ReactNode
+  payees: readonly string[]
+  onChange: (payee: string) => void
+}) {
+  const suggestions = suggestPayees(payees, value)
+  return (
+    <>
+      <label htmlFor={id} className="text-lg font-semibold">
+        {title}
+      </label>
+      <input
+        id={id}
+        type="text"
+        value={value}
+        autoComplete="off"
+        autoCapitalize="words"
+        enterKeyHint="done"
+        placeholder="Who was paid, e.g. Sharma Steel"
+        onChange={(e) => onChange(e.target.value)}
+        className="min-h-touch w-full rounded-2xl border-2 border-mocha bg-warm-white px-4 text-xl outline-none focus-visible:ring-4 focus-visible:ring-olive-sage"
+      />
+      {suggestions.length > 0 && (
+        <ul aria-label="Payees used before" className="flex flex-wrap gap-3">
+          {suggestions.map((payee) => (
+            <li key={payee}>
+              <button
+                type="button"
+                onClick={() => onChange(payee)}
+                className="inline-flex min-h-touch items-center rounded-full bg-sand px-5 text-lg font-semibold text-mocha outline-none transition-transform focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98]"
+              >
+                {payee}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   )
 }
 
@@ -106,12 +174,14 @@ export function ExpenseForm({
   highlight,
   onEdit,
   receiptNumberField = false,
+  payeeField = false,
+  payees = [],
 }: ExpenseFormProps) {
   const [draft, setDraft] = useState<ExpenseDraft>(initial)
   const [attempted, setAttempted] = useState(false)
   const [duplicateAccepted, setDuplicateAccepted] = useState(false)
   const [changed, setChanged] = useState<Partial<Record<keyof ExpenseDraft, boolean>>>({})
-  const ids = { note: useId(), date: useId(), amount: useId(), receiptNumber: useId() }
+  const ids = { note: useId(), date: useId(), amount: useId(), receiptNumber: useId(), payee: useId() }
 
   function change(patch: Partial<ExpenseDraft>) {
     setDraft((d) => ({ ...d, ...patch }))
@@ -282,6 +352,22 @@ export function ExpenseForm({
           <p className="text-lg">{dayLabel(draft.expenseDate, today)}</p>
         )}
       </section>
+
+      {payeeField && (
+        <section className={'flex flex-col gap-3' + flag('payee')}>
+          <PayeeField
+            id={ids.payee}
+            value={draft.payee ?? ''}
+            title={
+              <>
+                Payee <span className="font-normal">(optional)</span> {flagged('payee') && <CheckThis />}
+              </>
+            }
+            payees={payees}
+            onChange={(payee) => change({ payee })}
+          />
+        </section>
+      )}
 
       <section className={'flex flex-col gap-3' + flag('note')}>
         <label htmlFor={ids.note} className={sectionTitle}>

@@ -75,7 +75,7 @@ func TestAnEditRewritesTheEditableFieldsAndStampsUpdatedAt(t *testing.T) {
 	wantRow := []string{
 		storedID, "2026-10-30T20:00:00+05:30", "2026-10-31T09:15:00+05:30", "2026-10-29", "ramesh", "kid1",
 		"540.5", "INR", "Groceries & Vegetables", "vegetables, not medicines", "UPI", "drive-1", "https://drive.example/1", "hash-1",
-		"pending", "active", "INV 0077",
+		"pending", "active", "INV 0077", "",
 	}
 	rows := f.ledger.Tab(ledger.Expenses).Rows
 	if len(rows) != 2 || !reflect.DeepEqual(rows[1], wantRow) {
@@ -89,7 +89,7 @@ func TestAnEditRewritesTheEditableFieldsAndStampsUpdatedAt(t *testing.T) {
 		"expenseDate": "2026-10-29", "loggedBy": "ramesh", "paidBy": "kid1", "amount": 540.5, "currency": "INR",
 		"category": "Groceries & Vegetables", "merchantNote": "vegetables, not medicines", "paymentMethod": "UPI",
 		"driveFileId": "drive-1", "driveViewUrl": "https://drive.example/1", "fileHash": "hash-1",
-		"reimbursementStatus": "pending", "status": "active", "receiptNumber": "INV 0077",
+		"reimbursementStatus": "pending", "status": "active", "receiptNumber": "INV 0077", "payee": "",
 	}
 	if !reflect.DeepEqual(body, want) {
 		t.Errorf("body = %v\nwant   %v", body, want)

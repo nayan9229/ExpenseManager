@@ -29,7 +29,7 @@ func TestAnExpenseRowFollowsTheColumnOrder(t *testing.T) {
 	want := []string{
 		"6f1c2a52-8a0e-4d7b-9d55-0b9e1c3f7a10", "2026-10-31T09:15:00+05:30", "2026-10-31T09:15:00+05:30",
 		"2026-10-30", "ramesh", "ramesh", "450", "INR", "Medical & Pharmacy", "medicines for Papa", "Cash",
-		"", "", "", "pending", "active", "",
+		"", "", "", "pending", "active", "", "",
 	}
 	if !reflect.DeepEqual(row, want) {
 		t.Errorf("Row() = %q\nwant    %q", row, want)
@@ -76,7 +76,7 @@ func TestHandEditedExpenseRowsAreSkippedOrDefaulted(t *testing.T) {
 
 func TestTheReceiptNumberIsColumnQAfterStatus(t *testing.T) {
 	cols := Columns[Expenses]
-	if len(cols) != 17 || cols[15] != "Status" || cols[16] != "Receipt_Number" {
+	if len(cols) < 17 || cols[15] != "Status" || cols[16] != "Receipt_Number" {
 		t.Fatalf("Expenses columns = %q, want Receipt_Number appended after Status as column Q", cols)
 	}
 	e := sampleExpense()

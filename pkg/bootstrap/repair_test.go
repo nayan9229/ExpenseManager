@@ -129,7 +129,7 @@ func TestRepairAddsTheHeadersMissingFromTheEndOfRowOne(t *testing.T) {
 		t.Errorf("Expenses rows changed: %q, want %q", got.Rows, rows)
 	}
 	extended := list(t, report, "headersExtended")
-	want := []any{map[string]any{"tab": "Expenses", "added": []any{"Receipt_Number"}}}
+	want := []any{map[string]any{"tab": "Expenses", "added": []any{"Receipt_Number", "Payee"}}}
 	if !reflect.DeepEqual(extended, want) {
 		t.Errorf("headersExtended = %v, want %v", extended, want)
 	}
