@@ -4,6 +4,7 @@ import { Button } from './components/Button'
 import type { VoiceResult } from './components/VoiceEntry'
 import { ApiError, getSessionState, type Expense } from './lib/api'
 import { setBusy } from './lib/appUpdate'
+import { currentBook } from './lib/book'
 import { forgetMember, rememberMember, rememberedMemberId } from './lib/device'
 import { takePairToken } from './lib/installPrompt'
 import { backgroundTimer, memberAfterAdmin, startingMember } from './lib/adminLock'
@@ -28,7 +29,7 @@ type Boot =
   | { status: 'unreachable' }
 
 /** A read model kept on the device (ticket 09) means this phone was paired and has something to show. */
-const hasKeptReadModel = () => queryClient.getQueryData(readModelKey) !== undefined
+const hasKeptReadModel = () => queryClient.getQueryData(readModelKey(currentBook())) !== undefined
 
 /**
  * Boot: ask the `pair` function whether this device holds a Session, then

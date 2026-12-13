@@ -5,6 +5,7 @@
  * items, a kept read model and the Bootstrapped marker, and checks that
  * all of it is still there, in order, as the Family Book's.
  */
+import { QueryClient } from '@tanstack/react-query'
 import Dexie from 'dexie'
 import { IDBKeyRange, indexedDB } from 'fake-indexeddb'
 import { describe, expect, test } from 'vitest'
@@ -12,6 +13,7 @@ import type { Expense, ReadModel } from './api'
 import { ExpenseDb } from './db'
 import { isBootstrapped, loadDeviceSettings, rememberedMemberId, speechLanguage } from './device'
 import { OfflineQueue } from './offlineQueue'
+import { offlineQueueKey, readModelKey, showKeptReadModel } from './readModel'
 import type { PutFile } from './upload'
 
 const deps = { indexedDB, IDBKeyRange }
@@ -328,6 +330,20 @@ describe('the first Sync after the upgrade', () => {
         ['old-1', 'pending'],
       ]),
     )
+    db.close()
+  })
+
+  test('the first screen has the kept read model before any network, cached as Family’s with the time it was loaded', async () => {
+    const { db, server, queue } = await upgradedPhone()
+    const client = new QueryClient()
+
+    const shown = await showKeptReadModel(client, queue)
+
+    expect(shown).toBe(true)
+    expect(client.getQueryData<ReadModel>(readModelKey('family'))?.expenses.map((e) => e.id)).toEqual(['new-2', 'new-1', 'old-2'])
+    expect(client.getQueryState(readModelKey('family'))?.dataUpdatedAt).toBe(KEPT_AT)
+    expect(client.getQueryData<{ seq: number }[]>(offlineQueueKey)?.map((i) => i.seq)).toEqual([1, 3, 4, 5])
+    expect(server.calls).toEqual([])
     db.close()
   })
 
