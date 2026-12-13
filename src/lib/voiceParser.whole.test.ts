@@ -40,6 +40,12 @@ describe('voice entry in a Whole Book', () => {
     })
   })
 
+  test('a word spoken in the singular sets the Category whose name has it in the plural', () => {
+    expect(parseTranscript('4000 for brick', homeBuild, 'whole').category).toBe('Bricks & Blocks')
+    expect(parseTranscript('Paid 9000 tile by UPI', homeBuild, 'whole').category).toBe('Tiles & Flooring')
+    expect(parseTranscript('2500 bathroom fixture cash', homeBuild, 'whole').category).toBe('Fixtures & Fittings')
+  })
+
   test('no Category name spoken leaves the Category for the Member to tap', () => {
     expect(parseTranscript('Paid 12000 to Ramesh for the gate', homeBuild, 'whole')).toEqual({
       amount: 12000,
