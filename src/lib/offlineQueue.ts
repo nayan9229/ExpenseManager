@@ -251,8 +251,8 @@ export class OfflineQueue {
     this.retryLater = retryLater
   }
 
-  /** Keeps the read model the server just answered for `book`, for the next start with no network. */
-  async remember(model: ReadModel, book: BookId = currentBook()): Promise<void> {
+  /** Keeps the read model the server just answered for `book`, for the next start with no network. A writer: the Book is always named. */
+  async remember(model: ReadModel, book: BookId): Promise<void> {
     await this.db.readModels.put({ book, model, savedAt: this.now().getTime() })
   }
 

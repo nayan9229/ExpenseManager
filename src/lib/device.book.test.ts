@@ -54,17 +54,17 @@ describe('the Bootstrapped marker of each Book', () => {
     expect([...store.map]).toEqual([['fem.bootstrapped', '1']])
   })
 
-  test('with no Book named it is the current Book’s marker', () => {
+  test('asked with no Book named, it is the current Book’s marker that is read', () => {
     const store = memoryStore()
 
-    markBootstrapped(store)
+    markBootstrapped(store, FAMILY_BOOK)
     setCurrentBook(HOME_BUILD)
     expect(isBootstrapped(store)).toBe(false)
-    markBootstrapped(store)
+    markBootstrapped(store, HOME_BUILD)
     expect(isBootstrapped(store)).toBe(true)
-    forgetBootstrapped(store)
+    setCurrentBook(FAMILY_BOOK)
 
-    expect([isBootstrapped(store, HOME_BUILD), isBootstrapped(store, FAMILY_BOOK)]).toEqual([false, true])
+    expect(isBootstrapped(store)).toBe(true)
   })
 
   test('each Book’s marker survives a reload', async () => {

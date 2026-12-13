@@ -283,14 +283,14 @@ describe('the kept read model of each Book', () => {
     expect([await timed.rememberedAt(FAMILY_BOOK), await timed.rememberedAt(HOME_BUILD), await timed.rememberedAt('never-opened')]).toEqual([1_000, 2_000, null])
   })
 
-  test('with no Book named it is the current Book’s that is kept and read', async () => {
+  test('asked with no Book named, it is the current Book’s that is read', async () => {
     const { queue } = setup()
 
-    await queue.remember(familyModel)
+    await queue.remember(familyModel, FAMILY_BOOK)
     setCurrentBook(HOME_BUILD)
     expect(await queue.readModel()).toBeNull()
     expect(await queue.rememberedAt()).toBeNull()
-    await queue.remember(homeModel)
+    await queue.remember(homeModel, HOME_BUILD)
 
     expect(await queue.readModel()).toEqual(homeModel)
     expect(await queue.rememberedAt()).toBe(NOW.getTime())
