@@ -12,11 +12,12 @@
  * read model, with only its own items laid over it.
  *
  * Sync replays the queue oldest first. Transient failures (no answer, 5xx,
- * 429) keep the item and retry later, for ever; any other refusal marks it
- * "needs attention" until the Member taps Retry or Discard. A Book that
- * cannot be opened for now (BOOK_UNREACHABLE, BOOK_KIND_MISMATCH) keeps its
- * items waiting the same way, while every other Book's are still sent; a
- * Book gone from the list (UNKNOWN_BOOK) marks them "needs attention". An
+ * 429, and a Book that cannot be opened for now: BOOK_UNREACHABLE,
+ * BOOK_KIND_MISMATCH) keep the item and retry later, for ever, and hold back
+ * only the rest of that item's Book for the run: every other Book's items
+ * are still sent. Any other refusal marks it "needs attention" until the
+ * Member taps Retry or Discard; a Book gone from the list (UNKNOWN_BOOK)
+ * marks them "needs attention". An
  * item is never sent to any Book but its own. Creates carry
  * the device-made ID, so replaying one whose answer was lost gets the
  * stored row back (200) instead of a second row.
@@ -379,7 +380,7 @@ export class OfflineQueue {
   private async drain(): Promise<SyncReport> {
     let synced = 0
     let unpaired = false
-    // Books that answered "cannot be opened for now" in this run: their
+    // Books whose item failed in a way that may pass, in this run: their
     // items wait, every other Book's are still sent.
     const resting = new Set<BookId>()
     // The fewest failed tries of an item that waits: when to look again.
@@ -405,13 +406,14 @@ export class OfflineQueue {
         await this.db.queue.update(next.seq, { attempts, lastError: outcome.error, state: 'needs-attention' })
         continue
       }
+      // A failure that may pass (no answer, 5xx, a Book that cannot be
+      // opened for now) holds back the rest of this item's Book, in order,
+      // until the next run; every other Book's items are still sent. With
+      // no network at all, nothing can go: the run stops.
       await this.db.queue.update(next.seq, { attempts, lastError: outcome.error })
       tryAgainAfter = Math.min(tryAgainAfter ?? attempts, attempts)
-      if (BOOK_WAITS.has(outcome.error.code)) {
-        resting.add(next.book)
-        continue
-      }
-      break
+      if (outcome.error.status === 0 && this.isOffline()) break
+      resting.add(next.book)
     }
     if (tryAgainAfter !== undefined && !unpaired) this.retryLater(retryDelay(tryAgainAfter), () => void this.sync())
     return { synced, remaining: await this.db.queue.count(), unpaired }
