@@ -1,6 +1,6 @@
 import { Mic, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { Category, Member } from '../lib/api'
+import type { BookKind, Category, Member } from '../lib/api'
 import { setSpeechLanguage, speechLanguage, type SpeechLanguage } from '../lib/device'
 import { visibleCategories, type ExpenseDraft } from '../lib/quickExpense'
 import { failureMessage, listen, recognitionCtor } from '../lib/speech'
@@ -19,6 +19,8 @@ const LANGUAGES: { lang: SpeechLanguage; label: string; example: string }[] = [
 type Props = {
   member: Member
   categories: Category[]
+  /** The open Book's kind: in a Whole Book only a spoken Category name sets the Category. */
+  kind: BookKind
   onResult: (result: VoiceResult) => void
 }
 
@@ -30,7 +32,7 @@ type Props = {
  * listening state until a result, an error, or Cancel. Nothing is saved:
  * the result only prefills Quick Expense.
  */
-export function VoiceEntry({ member, categories, onResult }: Props) {
+export function VoiceEntry({ member, categories, kind, onResult }: Props) {
   const [ctor] = useState(() => recognitionCtor())
   const [lang, setLang] = useState<SpeechLanguage>(() => speechLanguage())
   const [listening, setListening] = useState(false)
@@ -50,7 +52,7 @@ export function VoiceEntry({ member, categories, onResult }: Props) {
       cancelRef.current = null
       setListening(false)
       if (outcome.kind === 'heard') {
-        const prefill = parseTranscript(outcome.transcript, visibleCategories(categories, member.role))
+        const prefill = parseTranscript(outcome.transcript, visibleCategories(categories, member.role), kind)
         onResult({ kind: 'heard', transcript: outcome.transcript, prefill })
       } else if (outcome.kind === 'failed') {
         onResult({ kind: 'failed', message: failureMessage(outcome.reason) })

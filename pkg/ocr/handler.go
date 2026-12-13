@@ -19,14 +19,27 @@ import (
 // files, and upload-url does too; this guards a file put in Drive by hand.
 const MaxSize = 20 << 20
 
-// Service is the `ocr` function with its seams injected.
+// Wiring is the `ocr` function wired to its seams.
+type Wiring struct {
+	// Books hands each request the Book it works on (deps.Books.For).
+	Books deps.Books
+	OCR   OCR
+}
+
+// Service is the `ocr` function at work on one request, in the Book that
+// request was handed.
 type Service struct {
 	Store receiptstore.Store
-	// Ledger supplies the Household's Categories, the model's Category enum.
+	// Ledger supplies the Book's Categories, the model's Category enum.
 	Ledger ledger.Ledger
 	OCR    OCR
-	// FolderID is the Household's Drive folder (GOOGLE_DRIVE_FOLDER_ID).
+	// FolderID is the Book's Drive folder.
 	FolderID string
+	// Kind is the Book's kind, which decides the prompt (PromptFor).
+	Kind ledger.BookKind
+	// Book is the Book the request was handed; its Google failures are
+	// explained by it (deps.Book.Explain).
+	Book deps.Book
 }
 
 // Request is the POST body: the Drive file ID the upload returned.
@@ -35,12 +48,12 @@ type Request struct {
 }
 
 // Handler is the guarded function: a valid Session first, then the work.
-func (s Service) Handler() http.HandlerFunc {
-	return session.Require(s.serve)
+func (h Wiring) Handler() http.HandlerFunc {
+	return session.Require(h.serve)
 }
 
 // Handler is the production entry point: Session, method, then the Gemini
-// configuration and the Google seams from the environment.
+// configuration and the Household's Books from the environment.
 func Handler(w http.ResponseWriter, r *http.Request) {
 	function.Production(func(r *http.Request) (http.HandlerFunc, error) {
 		cfg, err := ConfigFromEnv()
@@ -51,17 +64,27 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		return Service{Store: d.Store, Ledger: d.Ledger, OCR: NewGemini(cfg), FolderID: d.FolderID}.serve, nil
+		return Wiring{Books: d.Books, OCR: NewGemini(cfg)}.serve, nil
 	})(w, r)
 }
 
 // function is the `ocr` function's name and methods.
 var function = endpoint.Function{Name: "ocr", Methods: []string{http.MethodPost}}
 
-func (s Service) serve(w http.ResponseWriter, r *http.Request) {
+// serve checks the method, has the request handed its Book, and serves it
+// there.
+func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if function.RejectMethod(w, r) {
 		return
 	}
+	book, ok := h.Books.For(w, r)
+	if !ok {
+		return
+	}
+	Service{Store: book.Store, Ledger: book.Ledger, OCR: h.OCR, FolderID: book.FolderID, Kind: book.Kind, Book: book}.serve(w, r)
+}
+
+func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	var req Request
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil || req.FileID == "" {
 		httpjson.WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "The body must be JSON with fileId")
@@ -70,6 +93,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	file, err := receiptstore.Locate(ctx, s.Store, s.FolderID, req.FileID)
+	err = s.Book.Explain(ctx, err)
 	if errors.Is(err, receiptstore.ErrNotFound) || errors.Is(err, receiptstore.ErrNotAReceipt) {
 		httpjson.WriteError(w, http.StatusUnprocessableEntity, "RECEIPT_NOT_IN_STORE", "The Receipt is not in the Receipt Store; scan it again")
 		return
@@ -88,6 +112,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	content, err := s.Store.Download(ctx, file.ID, MaxSize)
+	err = s.Book.Explain(ctx, err)
 	// Drive's size can be missing; the bytes are the truth.
 	if errors.Is(err, receiptstore.ErrTooLarge) {
 		tooLarge(w)
@@ -99,6 +124,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	snap, err := s.Ledger.Read(ctx, ledger.Categories)
+	err = s.Book.Explain(ctx, err)
 	if errors.Is(err, ledger.ErrNotFound) {
 		httpjson.WriteError(w, http.StatusNotFound, "LEDGER_NOT_FOUND", "The Ledger is missing; run Bootstrap")
 		return
@@ -109,7 +135,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	categories := ledger.CategoryNames(ledger.ParseCategories(snap.Rows[ledger.Categories]))
 
-	answer, err := s.OCR.Read(ctx, Receipt{Bytes: content, MIMEType: file.MIMEType, Categories: categories})
+	answer, err := s.OCR.Read(ctx, Receipt{Bytes: content, MIMEType: file.MIMEType, Categories: categories, Prompt: PromptFor(s.Kind)})
 	if err != nil {
 		httpjson.WriteError(w, http.StatusBadGateway, "GEMINI_ERROR", err.Error())
 		return

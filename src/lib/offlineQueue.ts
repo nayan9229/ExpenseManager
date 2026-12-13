@@ -6,13 +6,26 @@
  * laid over it, so a queued Expense is listed at once, and taking an item
  * out of the queue (Discard) takes its change off the list too.
  *
+ * Every item carries the Book it was saved in (ADR-0005): stamped when the
+ * Member saves, never when it is sent. Sync sends every waiting item, each
+ * to its own Book, whichever Book is open; and each Book has its own kept
+ * read model, with only its own items laid over it.
+ *
  * Sync replays the queue oldest first. Transient failures (no answer, 5xx,
- * 429) keep the item and retry later, for ever; any other refusal marks it
- * "needs attention" until the Member taps Retry or Discard. Creates carry
+ * 429, and a Book that cannot be opened for now: BOOK_UNREACHABLE,
+ * BOOK_KIND_MISMATCH) keep the item and retry later, for ever, and hold back
+ * only the rest of that item's Book for the run: every other Book's items
+ * are still sent. Any other refusal marks it "needs attention" until the
+ * Member taps Retry or Discard; a Book gone from the list (UNKNOWN_BOOK)
+ * marks them "needs attention". An
+ * item is never sent to any Book but its own. Creates carry
  * the device-made ID, so replaying one whose answer was lost gets the
  * stored row back (200) instead of a second row.
  */
 import { ApiError, createExpense, deleteExpense, updateExpense, type CreateExpenseInput, type Expense, type ReadModel, type UpdateExpenseInput } from './api'
+import { currentBook, type BookId } from './book'
+import { UNNAMED_BOOK } from './bookList'
+import { bookRefusal, cannotOpenMessage } from './bookRefusals'
 import type { ExpenseDb, QueueError, QueueItem, QueueState, QueuedReceipt } from './db'
 import { byNewest } from './quickExpense'
 import { uploadReceipt, type PutFile } from './upload'
@@ -68,6 +81,20 @@ export const SAVE_WAIT_MS = 1_500
  */
 export function retryChoice(item: QueueItem): { label: 'Add anyway' | 'Retry'; force: boolean } {
   return item.lastError?.code === 'DUPLICATE_RECEIPT' ? { label: 'Add anyway', force: true } : { label: 'Retry', force: false }
+}
+
+/**
+ * What a "Needs attention" item tells the Member (spec "Offline and
+ * Sync"). An item whose Book left the `Books` tab says so in the words the
+ * setup guide quotes, whatever the server's wording; any other refusal
+ * shows the server's message.
+ */
+export const BOOK_GONE = cannotOpenMessage('gone', UNNAMED_BOOK)
+
+export function refusalMessage(item: QueueItem): string {
+  const refusal = bookRefusal(item.lastError?.code)
+  if (refusal && !refusal.waits) return cannotOpenMessage(refusal.reason, UNNAMED_BOOK)
+  return item.lastError?.message ?? 'The server refused this change.'
 }
 
 /** Wait before the next automatic try after `attempts` failed ones: 2 s doubling, at most 5 minutes. */
@@ -127,30 +154,35 @@ export function waitingStates(items: QueueItem[]): Map<string, QueueState> {
 /**
  * Whether a failure may pass by itself: no answer at all, a server or
  * Google hiccup (5xx), or too many requests (429). Any other 4xx is a
- * definite answer that sending again will not change.
+ * definite answer that sending again will not change, except a Book that
+ * cannot be opened for now (a Book refusal that waits, bookRefusals.ts):
+ * the Admin fixes the folder or the row's kind, and the item goes through
+ * by itself.
  */
 export function isTransient(err: unknown): boolean {
   if (!(err instanceof ApiError)) return true
-  return err.status >= 500 || err.status === 429 || err.status === 408
+  return err.status >= 500 || err.status === 429 || err.status === 408 || bookRefusal(err.code)?.waits === true
 }
 
 /**
  * The oldest pending item whose Expense has nothing older that needs
  * attention: one refused item holds back only the later changes to the
- * same Expense, never the rest of the queue.
+ * same Expense, never the rest of the queue. Items of a Book in
+ * `heldBackBooks` (one whose item failed in a way that may pass, this run)
+ * wait for the next run.
  */
-function nextToSend(items: QueueItem[]): QueueItem | undefined {
+function nextToSend(items: QueueItem[], heldBackBooks: ReadonlySet<BookId>): QueueItem | undefined {
   const held = new Set<string>()
   for (const item of items) {
     if (item.state === 'needs-attention') held.add(item.expenseId)
-    else if (!held.has(item.expenseId)) return item
+    else if (!held.has(item.expenseId) && !heldBackBooks.has(item.book)) return item
   }
   return undefined
 }
 
-/** A new queue entry for `request`, stamped `queuedAt`. */
-function toItem(request: QueueRequest, queuedAt: string): QueueItem {
-  const base = { queuedAt, attempts: 0, lastError: null, state: 'pending' as const }
+/** A new queue entry for `request`, stamped with `book` and `queuedAt`. */
+function toItem(request: QueueRequest, queuedAt: string, book: BookId): QueueItem {
+  const base = { book, queuedAt, attempts: 0, lastError: null, state: 'pending' as const }
   switch (request.kind) {
     case 'create':
       return { ...base, kind: 'create', payload: request.payload, expenseId: request.payload.id, ...(request.receipt ? { receipt: request.receipt } : {}) }
@@ -216,31 +248,32 @@ export class OfflineQueue {
     this.retryLater = retryLater
   }
 
-  /** Keeps the read model the server just answered, for the next start with no network. */
-  async remember(model: ReadModel): Promise<void> {
-    await this.db.cache.put({ key: 'readModel', model, savedAt: this.now().getTime() })
+  /** Keeps the read model the server just answered for `book`, for the next start with no network. A writer: the Book is always named. */
+  async remember(model: ReadModel, book: BookId): Promise<void> {
+    await this.db.readModels.put({ book, model, savedAt: this.now().getTime() })
   }
 
-  /** When the kept read model was loaded (ms since epoch), or null when none is kept. */
-  async rememberedAt(): Promise<number | null> {
-    return (await this.db.cache.get('readModel'))?.savedAt ?? null
+  /** When `book`'s kept read model was loaded (ms since epoch), or null when none is kept. */
+  async rememberedAt(book: BookId = currentBook()): Promise<number | null> {
+    return (await this.db.readModels.get(book))?.savedAt ?? null
   }
 
-  /** Every queued item, oldest first. */
-  async items(): Promise<QueueItem[]> {
-    return this.db.queue.orderBy('seq').toArray()
+  /** Every queued item of every Book, oldest first; with a `book`, that Book's only. */
+  async items(book?: BookId): Promise<QueueItem[]> {
+    if (book === undefined) return this.db.queue.orderBy('seq').toArray()
+    return this.db.queue.where('book').equals(book).sortBy('seq')
   }
 
-  /** The last server read model with every queued change laid over it, or null before the first load. */
-  async readModel(): Promise<ReadModel | null> {
-    const cached = await this.db.cache.get('readModel')
+  /** `book`'s last server read model with every queued change laid over it, or null before its first load. */
+  async readModel(book: BookId = currentBook()): Promise<ReadModel | null> {
+    const cached = await this.db.readModels.get(book)
     if (!cached) return null
-    return this.layOver(cached.model)
+    return this.layOver(cached.model, book)
   }
 
-  /** Any read model (a month, the pending Reimbursements) as it looks with every queued change applied. */
-  async layOver(model: ReadModel): Promise<ReadModel> {
-    return (await this.items()).reduce(overlay, model)
+  /** Any read model of `book` (a month, the pending Reimbursements) as it looks with every queued change of that Book applied. */
+  async layOver(model: ReadModel, book: BookId = currentBook()): Promise<ReadModel> {
+    return (await this.items(book)).reduce(overlay, model)
   }
 
   /** Which Expenses have a change still on the phone, and whether one of them needs attention. */
@@ -248,9 +281,12 @@ export class OfflineQueue {
     return waitingStates(await this.items())
   }
 
-  /** Writes the change to the queue, then runs Sync and reports what became of it. */
-  async save(request: QueueRequest): Promise<Saved> {
-    const item = toItem(request, istTimestamp(this.now()))
+  /**
+   * Writes the change to the queue, stamped with `book` (the Book that is
+   * open as the Member saves), then runs Sync and reports what became of it.
+   */
+  async save(request: QueueRequest, book: BookId = currentBook()): Promise<Saved> {
+    const item = toItem(request, istTimestamp(this.now()), book)
     const seq = await this.db.queue.add(item)
     this.watched.add(seq)
     const run = this.sync()
@@ -273,7 +309,7 @@ export class OfflineQueue {
     }
     if (outcome?.kind === 'done' && outcome.gone) throw outcome.gone
     if (outcome?.kind === 'done') return { expense: request.kind === 'delete' ? null : (outcome.expense ?? null), queued: false }
-    const shown = request.kind === 'delete' ? undefined : (await this.readModel())?.expenses.find((e) => e.id === item.expenseId)
+    const shown = request.kind === 'delete' ? undefined : (await this.readModel(book))?.expenses.find((e) => e.id === item.expenseId)
     return { expense: shown ?? (item.kind === 'create' ? optimisticExpense(item.payload, item.receipt, item.queuedAt) : null), queued: true }
   }
 
@@ -341,13 +377,18 @@ export class OfflineQueue {
   private async drain(): Promise<SyncReport> {
     let synced = 0
     let unpaired = false
+    // Books whose item failed in a way that may pass, in this run: their
+    // items wait, every other Book's are still sent.
+    const heldBackBooks = new Set<BookId>()
+    // The fewest failed tries of an item that waits: when to look again.
+    let tryAgainAfter: number | undefined
     for (;;) {
-      const next = nextToSend(await this.items())
+      const next = nextToSend(await this.items(), heldBackBooks)
       if (!next || next.seq === undefined) break
       const outcome = await this.send(next)
       if (this.watched.has(next.seq)) this.outcomes.set(next.seq, outcome)
       if (outcome.kind === 'done') {
-        await this.settle(next.seq, outcome)
+        await this.settle(next.seq, outcome, next.book)
         synced++
         continue
       }
@@ -362,22 +403,31 @@ export class OfflineQueue {
         await this.db.queue.update(next.seq, { attempts, lastError: outcome.error, state: 'needs-attention' })
         continue
       }
+      // A failure that may pass (no answer, 5xx, a Book that cannot be
+      // opened for now) holds back the rest of this item's Book, in order,
+      // until the next run; every other Book's items are still sent. With
+      // no network at all, nothing can go: the run stops.
       await this.db.queue.update(next.seq, { attempts, lastError: outcome.error })
-      this.retryLater(retryDelay(attempts), () => void this.sync())
-      break
+      tryAgainAfter = Math.min(tryAgainAfter ?? attempts, attempts)
+      if (outcome.error.status === 0 && this.isOffline()) break
+      heldBackBooks.add(next.book)
     }
+    if (tryAgainAfter !== undefined && !unpaired) this.retryLater(retryDelay(tryAgainAfter), () => void this.sync())
     return { synced, remaining: await this.db.queue.count(), unpaired }
   }
 
-  /** One request (or, for a create with a Receipt, the upload and then the request). */
+  /**
+   * One request (or, for a create with a Receipt, the upload and then the
+   * request), always to the Book the item carries: never the current Book.
+   */
   private async send(item: QueueItem): Promise<Outcome> {
     try {
       if (item.kind === 'create') {
-        const { expense } = await createExpense(await this.withReceipt(item), this.fetchImpl)
+        const { expense } = await createExpense(await this.withReceipt(item), this.fetchImpl, item.book)
         return { kind: 'done', expense }
       }
-      if (item.kind === 'update') return { kind: 'done', expense: await updateExpense(item.payload, this.fetchImpl) }
-      await deleteExpense(item.payload.id, this.fetchImpl)
+      if (item.kind === 'update') return { kind: 'done', expense: await updateExpense(item.payload, this.fetchImpl, item.book) }
+      await deleteExpense(item.payload.id, this.fetchImpl, item.book)
       return { kind: 'done', removed: item.payload.id }
     } catch (err) {
       if (err instanceof ApiError && err.code === 'EXPENSE_NOT_FOUND' && item.kind !== 'create') {
@@ -404,7 +454,7 @@ export class OfflineQueue {
       const { blob, mimeType, ext } = item.receipt
       const uploaded = await uploadReceipt(
         { blob, name: `${item.payload.id}.${ext}`, mimeType, expenseDate: item.payload.expenseDate },
-        { fetchImpl: this.fetchImpl, ...(this.put ? { put: this.put } : {}), ...(this.sleep ? { sleep: this.sleep } : {}) },
+        { fetchImpl: this.fetchImpl, book: item.book, ...(this.put ? { put: this.put } : {}), ...(this.sleep ? { sleep: this.sleep } : {}) },
       )
       fileId = uploaded.fileId
       const id = fileId
@@ -413,16 +463,16 @@ export class OfflineQueue {
     return { ...item.payload, driveFileId: fileId, fileHash: item.receipt.fileHash }
   }
 
-  /** Takes a sent item out of the queue and puts the server's answer into the kept read model, together. */
-  private async settle(seq: number, { expense, removed }: Done): Promise<void> {
-    await this.db.transaction('rw', this.db.queue, this.db.cache, async () => {
+  /** Takes a sent item out of the queue and puts the server's answer into the kept read model of the item's Book, together. */
+  private async settle(seq: number, { expense, removed }: Done, book: BookId): Promise<void> {
+    await this.db.transaction('rw', this.db.queue, this.db.readModels, async () => {
       await this.db.queue.delete(seq)
-      const cached = await this.db.cache.get('readModel')
+      const cached = await this.db.readModels.get(book)
       if (!cached) return
       let model = cached.model
       if (expense) model = upsert(model, expense)
       if (removed) model = { ...model, expenses: model.expenses.filter((e) => e.id !== removed) }
-      await this.db.cache.put({ ...cached, model })
+      await this.db.readModels.put({ ...cached, model })
     })
   }
 }

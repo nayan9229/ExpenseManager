@@ -1,16 +1,20 @@
 import { Check, CircleCheck, CircleDashed, Info, Mic, RefreshCw, TriangleAlert } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { BookLookProvider } from './components/BookLook'
 import { Button } from './components/Button'
 import type { VoiceResult } from './components/VoiceEntry'
 import { ApiError, getSessionState, type Expense } from './lib/api'
 import { setBusy } from './lib/appUpdate'
-import { forgetMember, rememberMember, rememberedMemberId } from './lib/device'
+import { FAMILY_BOOK, currentBook, useCurrentBook } from './lib/book'
+import { leaveRefusedBook } from './lib/bookCannotOpen'
+import { afterAdminLock, bookToShow, enterBook, openFor } from './lib/bookResolver'
+import { forgetMember, lastBookOf, rememberMember, rememberedMemberId } from './lib/device'
 import { takePairToken } from './lib/installPrompt'
-import { backgroundTimer, memberAfterAdmin, startingMember } from './lib/adminLock'
+import { backgroundTimer, startingMember } from './lib/adminLock'
 import { monthOf, type Month } from './lib/month'
 import type { ExpenseDraft } from './lib/quickExpense'
 import { reconnectOutcomeMessage, type ReconnectOutcome } from './lib/googleConnection'
-import { queryClient, readModelKey, useReadModel } from './lib/readModel'
+import { queryClient, readModelKey, setRoleOnScreen, useReadModel } from './lib/readModel'
 import { afterReconnect, landedReconnectOutcome, useGoogleConnection } from './lib/reconnect'
 import { AdminMode } from './screens/AdminMode'
 import { Gatekeeper } from './screens/Gatekeeper'
@@ -28,7 +32,7 @@ type Boot =
   | { status: 'unreachable' }
 
 /** A read model kept on the device (ticket 09) means this phone was paired and has something to show. */
-const hasKeptReadModel = () => queryClient.getQueryData(readModelKey) !== undefined
+const hasKeptReadModel = () => queryClient.getQueryData(readModelKey(currentBook())) !== undefined
 
 /**
  * Boot: ask the `pair` function whether this device holds a Session, then
@@ -69,7 +73,11 @@ export default function App() {
       case 'unpaired':
         return <Gatekeeper onPaired={() => setBoot({ status: 'paired' })} />
       case 'paired':
-        return <PairedApp onUnpaired={() => setBoot({ status: 'unpaired' })} />
+        return (
+          <BookLookProvider>
+            <PairedApp onUnpaired={() => setBoot({ status: 'unpaired' })} />
+          </BookLookProvider>
+        )
       case 'unreachable':
         return (
           <Unreachable
@@ -148,6 +156,11 @@ type View =
  * open, and is never remembered: a reload, Switch Member, or five minutes
  * in the background asks for the PIN again (ADR-0002). The last non-Admin
  * Member is kept in memory so the lock returns the device to them.
+ *
+ * The Book follows the Member (bookResolver.ts): picking a Member and the
+ * lock handing back open that Member's last Book if their Role may still
+ * open it, else Family; the Member picker is shown in Family; and no
+ * Member is ever shown a Book their Role may not open.
  */
 function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
   const model = useReadModel()
@@ -177,6 +190,8 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
   const members = model.data?.members
   const membersRef = useRef(members)
   membersRef.current = members
+  const bookListRef = useRef(model.data)
+  bookListRef.current = model.data
   useEffect(() => {
     if (adminId === null) return
     const timer = backgroundTimer()
@@ -184,17 +199,38 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
       if (document.visibilityState === 'hidden') {
         timer.hidden(Date.now())
       } else if (timer.visible(Date.now())) {
-        const back = memberAfterAdmin(membersRef.current ?? [], lastNonAdminId)
+        const back = afterAdminLock(membersRef.current ?? [], lastNonAdminId, bookListRef.current ?? {}, (id) => lastBookOf(id))
         setAdminId(null)
         setPairOpen(false)
-        setMemberId(back?.memberId ?? null)
-        if (back) rememberMember(back.memberId)
+        setMemberId(back.member?.memberId ?? null)
+        if (back.member) rememberMember(back.member.memberId)
         setView({ kind: 'home', justSaved: null })
+        void enterBook(back.member?.memberId ?? null, back.book, { role: back.member?.role }).catch(() => {})
       }
     }
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [adminId, lastNonAdminId])
+
+  // A Member is never shown a Book their Role may not open: a kid on a phone
+  // left in Home Build, a Role or a Book taken out of the Books tab, and the
+  // Member picker all go back to Family. Forms are left to finish.
+  const open = useCurrentBook()
+  const onScreen = model.data ? (model.data.members.find((m) => m.memberId === adminId && m.role === 'admin') ?? startingMember(model.data.members, memberId)) : null
+  const leaving = model.data !== undefined && view.kind === 'home' && bookToShow(model.data, onScreen?.role ?? null, open, model.error) !== open
+  // Every load of the shared read model is for the Member on screen: only
+  // while the Admin is, may it Bootstrap a Book other than Family.
+  const roleOnScreen = onScreen?.role ?? null
+  useLayoutEffect(() => setRoleOnScreen(roleOnScreen), [roleOnScreen])
+  useEffect(() => {
+    if (leaving) void enterBook(null, FAMILY_BOOK).catch(() => {})
+  }, [leaving])
+  // The open Book refused on a read (no longer in the list, its kind
+  // changed, its folder out of reach): back to Family, saying why.
+  const listed = model.data
+  useEffect(() => {
+    if (model.error) void leaveRefusedBook(model.error, { book: open, books: listed })
+  }, [model.error, open, listed])
 
   if (model.isPending) return <Splash label="Loading the Household…" />
   // A failed background refetch (after a save) keeps the data on screen.
@@ -203,6 +239,7 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
   const { ledgerUrl } = model.data
   const admin = model.data.members.find((m) => m.memberId === adminId && m.role === 'admin')
   const current = admin ?? startingMember(model.data.members, memberId)
+  if (current && leaving) return <Splash label="Opening Family…" />
   if (!current) {
     return (
       <MemberPicker
@@ -214,11 +251,12 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
             // PIN typed: Admin Mode until the app closes or locks. Not remembered.
             setAdminId(member.memberId)
             setAdminView({ month: monthOf(new Date()), filter: null })
-            return
+          } else {
+            rememberMember(member.memberId)
+            setMemberId(member.memberId)
+            setLastNonAdminId(member.memberId)
           }
-          rememberMember(member.memberId)
-          setMemberId(member.memberId)
-          setLastNonAdminId(member.memberId)
+          void openFor(member, model.data).catch(() => {})
         }}
       />
     )
@@ -297,6 +335,7 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
       members={model.data.members}
       categories={model.data.categories}
       expenses={model.data.expenses}
+      bookList={model.data}
       loadError={model.error}
       justSaved={view.justSaved}
       justDeleted={view.justDeleted}

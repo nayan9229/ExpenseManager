@@ -1,6 +1,7 @@
 import { IDBKeyRange, indexedDB } from 'fake-indexeddb'
 import { describe, expect, test } from 'vitest'
 import { ExpenseDb } from './db'
+import { FAMILY_BOOK } from './book'
 import {
   deviceSettingsSaved,
   dismissInstallHint,
@@ -77,16 +78,16 @@ describe('bootstrapped flag', () => {
     const store = memoryStore()
     expect(isBootstrapped(store)).toBe(false)
 
-    markBootstrapped(store)
+    markBootstrapped(store, FAMILY_BOOK)
     expect(isBootstrapped(store)).toBe(true)
 
-    forgetBootstrapped(store)
+    forgetBootstrapped(store, FAMILY_BOOK)
     expect(isBootstrapped(store)).toBe(false)
   })
 
   test('a broken store reports not bootstrapped and never throws', () => {
     expect(isBootstrapped(brokenStore)).toBe(false)
-    expect(() => markBootstrapped(brokenStore)).not.toThrow()
+    expect(() => markBootstrapped(brokenStore, FAMILY_BOOK)).not.toThrow()
   })
 })
 

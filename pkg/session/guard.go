@@ -13,8 +13,8 @@ import (
 // anything else (in particular before any Google call), answering
 // 401 NOT_PAIRED without a valid Session. The verified Claims are put in the
 // request context for FromContext. Production handlers reach it through
-// endpoint.Function.Production; the Service.Handler test seams call it
-// directly.
+// endpoint.Function.Production; the test entries (a package's Handler
+// method) call it directly.
 func Require(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		secret, err := SecretFromEnv()

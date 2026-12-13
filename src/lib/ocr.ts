@@ -6,6 +6,7 @@
  * could not fill, are highlighted.
  */
 import { ApiError, MAX_RECEIPT_NUMBER, normaliseReceiptNumber, readJson, type Category, type PaymentMethod } from './api'
+import { currentBook, withBook, type BookId } from './book'
 import { addDays } from './istDate'
 import { MAX_AMOUNT } from './keypad'
 import type { ExpenseDraft } from './quickExpense'
@@ -38,9 +39,12 @@ export const LOW_CONFIDENCE = 0.6
 /** The note field's limit (ExpenseForm `maxLength`). */
 const NOTE_MAX = 500
 
-/** Reads the uploaded Receipt `fileId`. OCR can take 10 to 30 s. */
-export async function readReceipt(fileId: string, fetchImpl: typeof fetch = fetch): Promise<OcrResult> {
-  const res = await fetchImpl('/api/ocr', {
+/**
+ * Reads the uploaded Receipt `fileId`, which sits in `book`'s Receipt Store
+ * (the current Book's when left out). OCR can take 10 to 30 s.
+ */
+export async function readReceipt(fileId: string, fetchImpl: typeof fetch = fetch, book: BookId = currentBook()): Promise<OcrResult> {
+  const res = await fetchImpl(withBook('/api/ocr', book), {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     credentials: 'same-origin',

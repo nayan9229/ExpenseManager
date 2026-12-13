@@ -276,3 +276,25 @@ func TestCreateNeedsASession(t *testing.T) {
 		t.Errorf("appended without a Session")
 	}
 }
+
+// The Household keeps a second Book, with its own Ledger and Receipt Store.
+// A device that names no Book is logging in Family.
+func TestAnExpenseLoggedWithoutNamingABookGoesToFamilyAlone(t *testing.T) {
+	f := newFixture(t)
+	homeBuild := f.books.Book("home-build-folder")
+	homeBuild.Ledger.Seed(ledger.Expenses)
+	homeBuild.Ledger.Seed(ledger.Categories, []string{"Medical & Pharmacy", "💊", "#A9603F", "0", "all"})
+
+	status, _, raw := post(t, f, validCreate())
+
+	if status != http.StatusCreated {
+		t.Fatalf("status = %d body = %s, want 201", status, raw)
+	}
+	if rows := f.ledger.Tab(ledger.Expenses).Rows; len(rows) != 1 || rows[0][0] != newID {
+		t.Errorf("Family's Expenses tab = %q, want the one new Expense", rows)
+	}
+	if rows := homeBuild.Ledger.Tab(ledger.Expenses).Rows; len(rows) != 0 || homeBuild.Ledger.Writes != 0 || homeBuild.Store.Writes != 0 {
+		t.Errorf("the other Book was written to: Expenses tab = %q, Ledger writes = %d, Receipt Store writes = %d",
+			rows, homeBuild.Ledger.Writes, homeBuild.Store.Writes)
+	}
+}

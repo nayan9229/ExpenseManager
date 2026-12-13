@@ -23,13 +23,13 @@ async function makeLegacyThumbnails(name: string) {
 }
 
 describe('ExpenseDb', () => {
-  test('thumbnails are a table of the family-expenses database (schema version 2)', async () => {
+  test('thumbnails are a table of the family-expenses database (since schema version 2)', async () => {
     const { name, legacy } = names()
     const db = new ExpenseDb(name, deps, legacy)
 
     await db.thumbnails.put({ fileId: 'drive-1', blob: new Blob(['png']), receiptType: 'application/pdf', savedAt: 5 })
 
-    expect(db.verno).toBe(2)
+    expect(db.verno).toBe(3)
     expect((await db.thumbnails.get('drive-1'))?.receiptType).toBe('application/pdf')
     db.close()
   })

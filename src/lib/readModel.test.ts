@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { IDBKeyRange, indexedDB } from 'fake-indexeddb'
 import { describe, expect, test } from 'vitest'
 import { ApiError, type CreateExpenseInput, type Expense, type ReadModel } from './api'
+import { FAMILY_BOOK } from './book'
 import { ExpenseDb } from './db'
 import type { DeviceStore } from './device'
 import { OfflineQueue } from './offlineQueue'
@@ -88,9 +89,9 @@ describe('loadReadModel', () => {
     const shown = await showKeptReadModel(client, queue)
 
     expect(shown).toBe(true)
-    expect(client.getQueryData(readModelKey)).toEqual(model)
+    expect(client.getQueryData(readModelKey(FAMILY_BOOK))).toEqual(model)
     // Stale at once, so it is refetched when the network is back.
-    expect(client.getQueryState(readModelKey)?.dataUpdatedAt).toBeLessThanOrEqual(Date.now())
+    expect(client.getQueryState(readModelKey(FAMILY_BOOK))?.dataUpdatedAt).toBeLessThanOrEqual(Date.now())
   })
 
   test('a device that never loaded has nothing to show offline', async () => {
@@ -142,7 +143,7 @@ describe('saveExpense', () => {
   async function setup({ offline = false } = {}) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const cached: ReadModel = { ...(model as ReadModel), expenses: [older] }
-    client.setQueryData(readModelKey, cached)
+    client.setQueryData(readModelKey(FAMILY_BOOK), cached)
     const calls: string[] = []
     const fetchImpl: typeof fetch = async (url, init) => {
       if (offline) throw new TypeError('Failed to fetch')
@@ -151,7 +152,7 @@ describe('saveExpense', () => {
       return Response.json({ ...model, expenses: [stored, older] })
     }
     const queue = freshQueue(fetchImpl)
-    await queue.remember(cached)
+    await queue.remember(cached, FAMILY_BOOK)
     return { client, calls, queue }
   }
 
@@ -160,7 +161,7 @@ describe('saveExpense', () => {
 
     await saveExpense(input, { client, queue, refetch: false })
 
-    const cached = client.getQueryData<ReadModel>(readModelKey)
+    const cached = client.getQueryData<ReadModel>(readModelKey(FAMILY_BOOK))
     expect(cached?.expenses.map((e) => e.id)).toEqual([stored.id, 'older'])
   })
 
@@ -170,7 +171,7 @@ describe('saveExpense', () => {
     await saveExpense(input, { client, queue, refetch: false })
     await saveExpense(input, { client, queue, refetch: false })
 
-    const cached = client.getQueryData<ReadModel>(readModelKey)
+    const cached = client.getQueryData<ReadModel>(readModelKey(FAMILY_BOOK))
     expect(cached?.expenses.map((e) => e.id)).toEqual([stored.id, 'older'])
   })
 
@@ -179,7 +180,7 @@ describe('saveExpense', () => {
 
     await saveExpense(input, { client, queue, refetch: false })
 
-    expect(client.getQueryState(readModelKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(readModelKey(FAMILY_BOOK))?.isInvalidated).toBe(true)
   })
 
   test('with no signal the Expense is listed at once and marked as waiting on the phone', async () => {
@@ -188,10 +189,10 @@ describe('saveExpense', () => {
     const saved = await saveExpense(input, { client, queue, refetch: false })
 
     expect(saved.queued).toBe(true)
-    expect(client.getQueryData<ReadModel>(readModelKey)?.expenses.map((e) => e.id)).toEqual([stored.id, 'older'])
+    expect(client.getQueryData<ReadModel>(readModelKey(FAMILY_BOOK))?.expenses.map((e) => e.id)).toEqual([stored.id, 'older'])
     expect(client.getQueryData<{ expenseId: string; state: string }[]>(offlineQueueKey)?.map((i) => [i.expenseId, i.state])).toEqual([
       [stored.id, 'pending'],
     ])
-    expect(client.getQueryState(readModelKey)?.isInvalidated).toBe(false)
+    expect(client.getQueryState(readModelKey(FAMILY_BOOK))?.isInvalidated).toBe(false)
   })
 })

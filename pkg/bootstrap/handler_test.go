@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nayan9229/ExpenseManager/pkg/bootstrap"
+	"github.com/nayan9229/ExpenseManager/pkg/deps"
 	"github.com/nayan9229/ExpenseManager/pkg/googleclient"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
@@ -33,9 +34,9 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	t.Setenv("JWT_SECRET", jwtSecret)
-	f := fixture{store: receiptstore.NewFake(), ledger: ledger.NewFake()}
-	svc := bootstrap.Service{Store: f.store, Ledger: f.ledger, FolderID: householdFolder}
-	f.srv = httptest.NewServer(svc.Handler())
+	books := deps.NewFake(householdFolder)
+	f := fixture{store: books.Family().Store, ledger: books.Family().Ledger}
+	f.srv = httptest.NewServer(bootstrap.Wiring{Books: books.Books()}.Handler())
 	t.Cleanup(f.srv.Close)
 	return f
 }
@@ -181,7 +182,7 @@ func TestFirstRunSeedsCategoriesAndTheAdmin(t *testing.T) {
 	if rows := f.ledger.Tab(ledger.RecurringRules).Rows; len(rows) != 0 {
 		t.Errorf("Recurring_Rules seeded with %q, want none", rows)
 	}
-	wantSeeded := map[string]any{"Expenses": 0.0, "Members": 1.0, "Categories": 8.0, "Recurring_Rules": 0.0}
+	wantSeeded := map[string]any{"Expenses": 0.0, "Members": 1.0, "Categories": 8.0, "Recurring_Rules": 0.0, "Books": 0.0}
 	if !reflect.DeepEqual(report["seeded"], wantSeeded) {
 		t.Errorf("seeded = %v, want %v", report["seeded"], wantSeeded)
 	}
@@ -238,7 +239,7 @@ func TestSeedsOnlyTheEmptyTabs(t *testing.T) {
 	if rows := f.ledger.Tab(ledger.Categories).Rows; len(rows) != 8 {
 		t.Errorf("Categories has %d rows, want the 8 seeds", len(rows))
 	}
-	wantSeeded := map[string]any{"Expenses": 0.0, "Members": 0.0, "Categories": 8.0, "Recurring_Rules": 0.0}
+	wantSeeded := map[string]any{"Expenses": 0.0, "Members": 0.0, "Categories": 8.0, "Recurring_Rules": 0.0, "Books": 0.0}
 	if !reflect.DeepEqual(report["seeded"], wantSeeded) {
 		t.Errorf("seeded = %v, want %v", report["seeded"], wantSeeded)
 	}

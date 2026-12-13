@@ -1,7 +1,8 @@
 /**
  * What this device remembers between loads: the last selected Member,
- * whether Bootstrap has run from here, the voice entry language, and
- * whether the install steps were dismissed.
+ * the last Book each Member used, whether Bootstrap has run from here for
+ * each Book, the voice entry
+ * language, and whether the install steps were dismissed.
  *
  * Kept in the device database (Dexie, `settings` table) since ticket 09.
  * Reads stay synchronous: `loadDeviceSettings` fills an in-memory copy
@@ -12,12 +13,18 @@
  * every call is wrapped: a browser that blocks storage behaves like a
  * fresh device.
  */
+import { FAMILY_BOOK, currentBook, type BookId } from './book'
 import type { ExpenseDb } from './db'
 
 export type DeviceStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 const SELECTED_MEMBER = 'fem.selectedMemberId'
+/** Family's Bootstrapped marker: the key a device used before Books, so that marker is Family's. */
 const BOOTSTRAPPED = 'fem.bootstrapped'
+/** Where `book`'s Bootstrapped marker is kept: one key per Book. */
+const bootstrappedKey = (book: BookId) => (book === FAMILY_BOOK ? BOOTSTRAPPED : `${BOOTSTRAPPED}:${book}`)
+/** Where the last Book a Member used on this phone is kept: one key per Member. */
+const lastBookKey = (memberId: string) => `fem.lastBook:${memberId}`
 const SPEECH_LANGUAGE = 'fem.speechLanguage'
 const PERSIST_REQUESTED = 'fem.persistRequested'
 const INSTALL_HINT_DISMISSED = 'fem.installHintDismissed'
@@ -164,18 +171,32 @@ export function forgetMember(store: DeviceStore | null = defaultStore()): void {
   write(store, SELECTED_MEMBER, null)
 }
 
-/** Whether Bootstrap has already run from this device. */
-export function isBootstrapped(store: DeviceStore | null = defaultStore()): boolean {
-  return read(store, BOOTSTRAPPED) === '1'
+/** Whether Bootstrap of `book` (the current Book when left out) has already run from this device. */
+export function isBootstrapped(store: DeviceStore | null = defaultStore(), book: BookId = currentBook()): boolean {
+  return read(store, bootstrappedKey(book)) === '1'
 }
 
-export function markBootstrapped(store: DeviceStore | null = defaultStore()): void {
-  write(store, BOOTSTRAPPED, '1')
+/**
+ * Records that Bootstrap of `book` ran from this device. A writer of
+ * per-Book data always names the Book; `store` undefined is the device
+ * settings, null is no memory at all.
+ */
+export function markBootstrapped(store: DeviceStore | null | undefined, book: BookId): void {
+  write(store === undefined ? defaultStore() : store, bootstrappedKey(book), '1')
 }
 
-/** Forces Bootstrap to run again next load (e.g. after LEDGER_NOT_FOUND). */
-export function forgetBootstrapped(store: DeviceStore | null = defaultStore()): void {
-  write(store, BOOTSTRAPPED, null)
+/** Forces Bootstrap of `book` to run again next load (e.g. after LEDGER_NOT_FOUND). */
+export function forgetBootstrapped(store: DeviceStore | null | undefined, book: BookId): void {
+  write(store === undefined ? defaultStore() : store, bootstrappedKey(book), null)
+}
+
+/** The last Book `memberId` used on this device, or null when they have no history here. */
+export function lastBookOf(memberId: string, store: DeviceStore | null = defaultStore()): BookId | null {
+  return read(store, lastBookKey(memberId))
+}
+
+export function rememberLastBook(memberId: string, book: BookId, store: DeviceStore | null = defaultStore()): void {
+  write(store, lastBookKey(memberId), book)
 }
 
 /** The languages voice entry recognises (spec: "Voice"). */

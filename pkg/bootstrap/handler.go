@@ -8,6 +8,7 @@
 package bootstrap
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -25,13 +26,28 @@ import (
 // configured Drive folder.
 const ReceiptsFolderName = "Receipts"
 
-// Service is the function with its Google seams injected. Production wires
-// the real Drive and Sheets (see Handler); tests inject the fakes.
+// Wiring is the function wired to its seams. Production wires the real
+// Drive and Sheets (see Handler); tests wire the fakes.
+type Wiring struct {
+	// Books hands each request the Book it works on (deps.Books.For).
+	Books deps.Books
+}
+
+// Service is the function at work on one request, in the Book that request
+// was handed.
 type Service struct {
 	Store  receiptstore.Store
 	Ledger ledger.Ledger
-	// FolderID is the Drive folder the Household lives in (GOOGLE_DRIVE_FOLDER_ID).
+	// FolderID is the Book's Drive folder.
 	FolderID string
+	// Layout is the tabs and headers the Book's Ledger must have.
+	Layout ledger.Layout
+	// Kind picks the Categories a new Ledger is seeded with.
+	Kind ledger.BookKind
+	// Book is the Book being Bootstrapped: its folder is checked before
+	// anything is made in it, and a failure because it cannot be reached
+	// names it (deps.Book.CheckFolder, Explain). Family's never is.
+	Book deps.Book
 }
 
 // Item is one thing Bootstrap ensured.
@@ -77,8 +93,8 @@ type HeaderMismatch struct {
 	Message string `json:"message"`
 }
 
-func mismatchOf(tab ledger.Tab, found []string) HeaderMismatch {
-	expected := ledger.Columns[tab]
+func mismatchOf(layout ledger.Layout, tab ledger.Tab, found []string) HeaderMismatch {
+	expected := layout.Headers[tab]
 	return HeaderMismatch{
 		Tab: tab, Found: found, Expected: expected,
 		Message: fmt.Sprintf("Row 1 of the %s tab is not the expected header, so the app may misread it. Repair left it alone; change row 1 to: %s.",
@@ -87,27 +103,48 @@ func mismatchOf(tab ledger.Tab, found []string) HeaderMismatch {
 }
 
 // Handler is the guarded function: a valid Session first, then the work.
-func (s Service) Handler() http.HandlerFunc {
-	return session.Require(s.serve)
+func (h Wiring) Handler() http.HandlerFunc {
+	return session.Require(h.serve)
 }
 
 // function is the `bootstrap` function's name and methods.
 var function = endpoint.Function{Name: "bootstrap", Methods: []string{http.MethodPost}}
 
-func (s Service) serve(w http.ResponseWriter, r *http.Request) {
+// serve checks the method, has the request handed its Book, and serves it
+// there.
+func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if function.RejectMethod(w, r) {
 		return
 	}
-	ctx := r.Context()
+	book, ok := h.Books.For(w, r)
+	if !ok {
+		return
+	}
+	Service{Store: book.Store, Ledger: book.Ledger, FolderID: book.FolderID, Layout: book.Layout(), Kind: book.Kind, Book: book}.serve(w, r)
+}
 
-	folder, err := s.Store.EnsureFolder(ctx, s.FolderID, ReceiptsFolderName)
-	if err != nil {
+func (s Service) serve(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	fail := func(err error) { googleerror.Write(w, s.Book.Explain(ctx, err)) }
+
+	if err := s.Book.CheckFolder(ctx); err != nil {
 		googleerror.Write(w, err)
 		return
 	}
-	ensured, err := s.Ledger.Ensure(ctx)
+	// The Ledger first: a Ledger set up as the other kind of Book stops
+	// Bootstrap before anything, the Receipts folder included, is made.
+	ensured, err := s.Ledger.Ensure(ctx, s.Layout)
+	if errors.Is(err, ledger.ErrKindMismatch) {
+		s.Book.WriteKindMismatch(w)
+		return
+	}
 	if err != nil {
-		googleerror.Write(w, err)
+		fail(err)
+		return
+	}
+	folder, err := s.Store.EnsureFolder(ctx, s.FolderID, ReceiptsFolderName)
+	if err != nil {
+		fail(err)
 		return
 	}
 	report := Report{
@@ -119,7 +156,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 		HeadersExtended:  []HeaderExtension{},
 		HeaderMismatches: []HeaderMismatch{},
 	}
-	for _, tab := range ledger.Tabs {
+	for _, tab := range s.Layout.Tabs {
 		report.Tabs[tab] = Item{Created: ensured.TabCreated[tab]}
 		report.Seeded[tab] = 0
 		if ensured.HeaderWritten[tab] {
@@ -129,28 +166,41 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 			report.HeadersExtended = append(report.HeadersExtended, HeaderExtension{Tab: tab, Added: added})
 		}
 		if found, ok := ensured.HeaderMismatch[tab]; ok {
-			report.HeaderMismatches = append(report.HeaderMismatches, mismatchOf(tab, found))
+			report.HeaderMismatches = append(report.HeaderMismatches, mismatchOf(s.Layout, tab, found))
 		}
 	}
 
-	snap, err := s.Ledger.Read(ctx, ledger.Members, ledger.Categories)
+	seeded := seededTabs(s.Layout)
+	snap, err := s.Ledger.Read(ctx, seeded...)
 	if err != nil {
-		googleerror.Write(w, err)
+		fail(err)
 		return
 	}
-	for _, tab := range []ledger.Tab{ledger.Members, ledger.Categories} {
+	for _, tab := range seeded {
 		if hasRows(snap.Rows[tab]) {
 			continue
 		}
-		rows := seedRows(tab)
+		rows := seedRows(tab, s.Kind)
 		if err := s.Ledger.Append(ctx, tab, rows); err != nil {
-			googleerror.Write(w, err)
+			fail(err)
 			return
 		}
 		report.Seeded[tab] = len(rows)
 	}
 
 	httpjson.Write(w, http.StatusOK, report)
+}
+
+// seededTabs are the tabs of layout that have seeds: Members (Family's
+// alone) and Categories.
+func seededTabs(layout ledger.Layout) []ledger.Tab {
+	var tabs []ledger.Tab
+	for _, tab := range []ledger.Tab{ledger.Members, ledger.Categories} {
+		if layout.Has(tab) {
+			tabs = append(tabs, tab)
+		}
+	}
+	return tabs
 }
 
 // hasRows reports whether a tab holds at least one non-blank row. A tab the
@@ -165,13 +215,13 @@ func hasRows(rows [][]string) bool {
 }
 
 // Handler is the production entry point: the Session is checked first, then
-// the Google seams are built from the environment for this one request.
+// the Household's Books are built from the environment for this one request.
 func Handler(w http.ResponseWriter, r *http.Request) {
 	function.Production(func(r *http.Request) (http.HandlerFunc, error) {
 		d, err := deps.FromEnv(r.Context())
 		if err != nil {
 			return nil, err
 		}
-		return Service{Store: d.Store, Ledger: d.Ledger, FolderID: d.FolderID}.serve, nil
+		return Wiring{Books: d.Books}.serve, nil
 	})(w, r)
 }

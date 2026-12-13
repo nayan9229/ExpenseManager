@@ -40,6 +40,12 @@ with a **Reconnect** action ([below](#the-google-connection-and-reconnect)).
 Admin Mode closes after five minutes in the background and asks for the PIN
 on every entry.
 
+**Books.** Everything above happens in one **Book**, a separate set of
+Expenses, Categories and Receipts with its own Drive folder and Ledger. The
+first Book is **Family**. When the Admin adds another, such as **Home Build**,
+a switch in the header of both modes moves between them, for the Members
+whose Role may open it ([Add a Book](#add-a-book)).
+
 ## What a new Admin does, in order
 
 1. Google Cloud setup: Drive folder, OAuth client, refresh token, Gemini key
@@ -50,6 +56,8 @@ on every entry.
    ([below](#first-pairing)).
 4. Adjust Members, Categories, Budgets and Recurring Rules in the Ledger
    ([below](#managing-the-ledger)).
+5. Later, if you want spending tracked completely apart from Family (a home
+   build), add a Book ([below](#add-a-book)).
 
 ## Google Cloud setup
 
@@ -206,9 +214,9 @@ using it is picked on the device.
 1. **Your own phone first.** Open the production URL, type the
    `FAMILY_ACCESS_CODE` under "Or the Household Access Code" and tap "Pair
    with the Access Code". The first paired device runs **Bootstrap**: it
-   creates the `Receipts` folder and the `Expenses_Database` Ledger (four
-   tabs with headers, eight Categories, one `admin` Member) in your Drive
-   folder. Bootstrap is safe to run again ("Repair" in Admin Mode does): it
+   creates the `Receipts` folder and the `Expenses_Database` Ledger (five
+   tabs with headers, `Books` among them and empty, eight Categories, one
+   `admin` Member) in your Drive folder. Bootstrap is safe to run again ("Repair" in Admin Mode does): it
    recreates a missing tab, freezes row 1, writes the headers into a tab
    whose row 1 is empty, adds headers missing only from the end of row 1 (a
    Ledger made by an older version gets its new columns this way), and never
@@ -427,6 +435,176 @@ means none. It is set from the Scan form and the Edit screen, never by Quick
 Expense or voice. A Ledger made by an older version has no column Q: run
 **Repair** in Admin Mode once and it adds the `Receipt_Number` header; older
 rows read as having no Receipt Number.
+
+**Books** tab: `Book_Name`, `Kind`, `Drive_Folder_ID`, `Accent_Color`,
+`Visible_To_Roles`. The Household's list of Books other than Family; empty
+until you add one. Only the Family Ledger has it. See
+[Add a Book](#add-a-book).
+
+## Add a Book
+
+A **Book** is a separate set of Expenses, Categories and Receipts with its
+own Drive folder, its own Ledger and its own Receipt Store. The Household's
+first Book is **Family**: the folder `GOOGLE_DRIVE_FOLDER_ID` names and the
+Ledger described above. Add a second Book, such as **Home Build**, to track
+spending completely apart from Family: nothing logged in one Book ever shows
+in the other. There is nothing to change in Vercel, no new variable and no
+redeploy; you need Google Drive and the Family Ledger only.
+
+### The steps
+
+1. **Once only: give the Family Ledger its `Books` tab.** A Household set up
+   before Books existed does not have it yet. Open Admin Mode and tap
+   **Repair the Ledger and Drive folder** once; it says "Added the Books
+   tab." (A Household set up later already has the tab, and Repair changes
+   nothing.) Do this before you add the first row.
+2. **Make the Book's folder.** In Google Drive, signed in as the Admin, make
+   a **new, empty folder in your own My Drive**, for example `Home Build`.
+   Not in a **Shared Drive**: a folder there is not supported, as for Family.
+   The folder must belong to the same Google account as the Family folder,
+   because the app reaches every Book through the one Google Connection.
+3. **Copy its ID.** Open the folder and copy the part of the address after
+   `/folders/`:
+   ```text
+   https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz123456
+   ```
+   Copy only the ID (`1AbC...`), never the whole address.
+4. **Add one row to the `Books` tab** of the Family Ledger ("Open the Ledger"
+   in Admin Mode while Family is open):
+
+   | Book_Name | Kind | Drive_Folder_ID | Accent_Color | Visible_To_Roles |
+   |---|---|---|---|---|
+   | `Home Build` | `whole` | `1AbCdEfGhIjKlMnOpQrStUvWxYz123456` | `brass` | `admin, parent` |
+
+5. **Open the Book once as the Admin.** Within about a minute (or on
+   reopening the app) a switch appears in the header. In Admin Mode, tap it
+   and pick the Book. The first time, the app sets the Book up inside its
+   folder: a `Receipts` folder and an `Expenses_Database` Ledger (below).
+6. **Set the Book's Budgets.** With the Book open, "Open the Ledger" opens
+   the Book's own Ledger. Its Categories and Budgets are edited there, never
+   in Family's.
+
+Until step 5 is done, a parent who picks the Book is told "Ask the Admin to
+open Home Build once." A phone that has never opened the Book cannot open it
+offline: it says "Connect to the internet once to open Home Build." and stays
+in the Book it is in. After one open with signal, the Book opens offline too.
+
+### The columns of the `Books` tab
+
+- **`Book_Name`**: the name shown in the header and in the switch. Change it
+  whenever you like.
+- **`Kind`**: `whole` or `monthly` (capitals and spaces do not matter).
+  - A **Whole Book** has one Budget per Category for the Book's whole life.
+    Admin Mode shows all the Book's spending so far against those Budgets,
+    per Category and in total, and has no "Due this month, not logged" card.
+    Month-by-month browsing, the Member filter and the Reimbursable Queue
+    work as in Family. Use it for a home build.
+  - A **Monthly Book** works exactly as Family does: monthly Budgets and
+    Recurring Rules.
+  - **The kind is fixed the first time the Book is opened**, because the two
+    kinds lay out their Ledgers differently. To change it, make a new, empty
+    folder and put its ID in the row: that is a new Book, and the old one's
+    Expenses stay in the old folder.
+- **`Drive_Folder_ID`**: the folder's ID. It is what makes a Book that Book:
+  **a different folder ID is a different Book**, with none of the first
+  one's Expenses or Receipts. Never use the Family folder's ID.
+- **`Accent_Color`**: `brass` or `mocha`, the colour of the Book's name in
+  the header and of its main buttons. Blank or anything else means `mocha`.
+  Olive stays Family's; terracotta still means only alerts and over Budget.
+- **`Visible_To_Roles`**: the Roles that may open the Book, separated by
+  commas: `admin`, `parent`, `kid`. It reads like a Category's
+  `Visible_To_Roles`: **a blank cell (or `all`) means every Role, kids
+  included**, so Home Build's row says `admin, parent`. A Member whose Role
+  may open only Family sees no switch at all. This is checked on the phone,
+  as Category visibility is: on a shared phone a kid can tap a parent's name
+  if that parent has no PIN, so give parents a PIN if that matters.
+
+Changes to a name, colour or Roles reach every phone at its next refresh,
+with nothing lost. Each phone reopens in the Book its Member used last, if
+their Role may still open it, and otherwise in Family.
+
+### What the app creates in the Book's folder
+
+The first open makes a `Receipts` folder (the Book's Receipt Store) and a
+Ledger named `Expenses_Database`, the same name as Family's. The two are
+told apart by the folder they sit in.
+
+- **A Whole Book's Ledger** has two tabs: `Expenses` (the same columns as
+  Family's) and `Categories`, whose Budget column is headed `Budget_Limit`
+  (rupees for the Book's whole life; `0` means no bar). Its Categories tab
+  starts with fourteen Categories, all at Budget `0` and visible to all
+  Roles: Cement & Concrete, Steel, Bricks & Blocks, Sand & Aggregate,
+  Labour, Plumbing, Electrical, Tiles & Flooring, Wood & Carpentry, Paint,
+  Fixtures & Fittings, Architect & Engineer, Approvals & Fees, Other. Edit,
+  add or remove them as you like.
+- **A Monthly Book's Ledger** has `Expenses`, `Categories` (headed as
+  Family's) and `Recurring_Rules`, and starts with Family's eight
+  Categories.
+- **Neither has a Members tab.** Members and PINs live only in the Family
+  Ledger and are the same in every Book.
+
+**Do not rename a Book's Ledger by hand.** The app finds it by its name
+inside the Book's folder; renamed, it is not found, and the next open makes
+a new, empty Ledger beside it. Do not move it out of the folder either.
+
+### When a row is skipped
+
+A row the app cannot use is skipped, and Admin Mode lists it under
+**Household tools** in plain words. The other rows, and Family, keep working
+whatever is in the tab. A completely empty row is ignored without a message.
+
+| Admin Mode says | What it means | Fix |
+|---|---|---|
+| Row N of Books was skipped: no name | `Book_Name` is blank. | Type a name. |
+| Row N of Books was skipped: no folder ID | `Drive_Folder_ID` is blank. | Paste the folder's ID. |
+| Row N of Books was skipped: the kind must be monthly or whole | `Kind` is something else. | Type `monthly` or `whole`. |
+| Row N of Books was skipped: this is the Family folder | The row names the Family Book's own folder. | Make a new folder for the Book and use its ID. |
+| Row N of Books was skipped: an earlier row already uses this folder ID | Two rows name one folder. | Keep one row per folder; delete or correct the later row. |
+
+`N` is the row number Google Sheets shows (the header is row 1).
+
+### When a Book does not open
+
+A Book that cannot open fails on its own, with a message naming it; Family
+and every other Book keep working.
+
+- **The kind was changed after setup.** The row's `Kind` no longer matches
+  the Ledger the Book was set up with, so the Book refuses to open rather
+  than read its Budgets wrongly. Put the `Kind` back.
+- **The app cannot reach the Book's folder.** The folder ID is mistyped, the
+  folder is in the trash or a Shared Drive, or it belongs to another Google
+  account. Check the ID and that the folder is in your own My Drive.
+- **The Book is no longer in the list.** Its row was deleted or became a
+  skipped row. A phone that was in it goes back to Family and says so.
+
+### Hiding a finished Book, and bringing it back
+
+To hide a Book (the build is done), **delete its row** from the `Books` tab.
+The switch no longer offers it, within about a minute. **Nothing in Drive is
+removed**: the Book's folder, Ledger and Receipts stay as they are, and you
+can still open its Ledger in Google Sheets. (Delete the whole row; a row
+with only some cells cleared is a skipped row.)
+
+To bring it back, **add the row again with the same folder ID and kind**.
+Everything is there as before.
+
+If a phone still has Expenses waiting to Sync into a Book you hid, it marks
+them "needs attention" with "This Book is no longer in the list", and
+offers Retry and Discard. They are never sent to another Book. Put the row
+back and tap Retry, and they go into that Book.
+
+### What every Book shares
+
+The Members and their PINs, the Access Code, Pairing (each phone is paired
+once for all Books) and the **Google Connection**. Books keep their data
+apart, not their failures: **if the Google Connection dies, every Book stops
+loading** until you Reconnect, and one Reconnect brings every Book back.
+Reconnect still checks only the owner of the Family folder.
+
+There is no moving an Expense between Books. An Expense logged in the wrong
+Book is deleted there and logged again in the right one. An Expense logged
+offline remembers the Book it was logged in and Syncs into that Book,
+whichever Book is open when the signal returns.
 
 ## Local development
 

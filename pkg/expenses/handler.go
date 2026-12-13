@@ -22,13 +22,26 @@ import (
 	"github.com/nayan9229/ExpenseManager/pkg/session"
 )
 
-// Service is the function with its Ledger and Receipt Store injected.
+// Wiring is the function wired to its seams.
+type Wiring struct {
+	// Books hands each request the Book it works on (deps.Books.For).
+	Books deps.Books
+	// Now is the server clock; nil means time.Now. Tests pin it.
+	Now func() time.Time
+}
+
+// Service is the function at work on one request, in the Book that request
+// was handed.
 type Service struct {
 	Ledger ledger.Ledger
 	// Store and FolderID are the Receipt Store a create's Drive_File_ID must
-	// point into (FolderID is GOOGLE_DRIVE_FOLDER_ID).
+	// point into (FolderID is the Book's Drive folder).
 	Store    receiptstore.Store
 	FolderID string
+	// Book is the Book the request was handed: whether it is Family, its
+	// kind, and the Family Ledger its Members and list of Books are read
+	// from.
+	Book deps.Book
 	// Now is the server clock; nil means time.Now. Tests pin it.
 	Now func() time.Time
 }
@@ -69,6 +82,24 @@ type RecurringRule struct {
 	DueDayOfMonth int     `json:"dueDayOfMonth"`
 }
 
+// Book is a valid Books row as the client sees it: a Book other than Family.
+type Book struct {
+	// ID is the Book's Drive folder ID, which a device sends back as `book`.
+	ID     string            `json:"id"`
+	Name   string            `json:"name"`
+	Kind   ledger.BookKind   `json:"kind"`
+	Accent ledger.BookAccent `json:"accent"`
+	Roles  []string          `json:"roles"`
+}
+
+// SkippedBookRow is a Books row that is not a Book, for the Admin to fix.
+type SkippedBookRow struct {
+	// Row is the row number as the Family Ledger's Books tab shows it (the
+	// header is row 1).
+	Row    int                   `json:"row"`
+	Reason ledger.BookSkipReason `json:"reason"`
+}
+
 // ReadModel is the GET response.
 type ReadModel struct {
 	// Expenses are the active Expenses in the window, newest Expense_Date
@@ -80,33 +111,47 @@ type ReadModel struct {
 	LedgerURL      string          `json:"ledgerUrl"`
 	// ServerTime is RFC 3339 in IST, the Household's clock.
 	ServerTime string `json:"serverTime"`
+	// Books are the Household's Books other than Family, in Books tab order.
+	Books []Book `json:"books"`
+	// BooksSkipped are the Books rows that are not Books, in tab order.
+	BooksSkipped []SkippedBookRow `json:"booksSkipped"`
 }
 
 // Handler is the guarded function: a valid Session first, then the work.
-func (s Service) Handler() http.HandlerFunc {
-	return session.Require(s.serve)
+func (h Wiring) Handler() http.HandlerFunc {
+	return session.Require(h.serve)
 }
 
 // function is the `expenses` function's name and methods.
 var function = endpoint.Function{Name: "expenses", Methods: []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete}}
 
 // Handler is the production entry point: the Session and the method are
-// checked first, then the Ledger is built from the environment for this one
-// request.
+// checked first, then the Household's Books are built from the environment
+// for this one request.
 func Handler(w http.ResponseWriter, r *http.Request) {
 	function.Production(func(r *http.Request) (http.HandlerFunc, error) {
 		d, err := deps.FromEnv(r.Context())
 		if err != nil {
 			return nil, err
 		}
-		return Service{Ledger: d.Ledger, Store: d.Store, FolderID: d.FolderID}.serve, nil
+		return Wiring{Books: d.Books}.serve, nil
 	})(w, r)
 }
 
-func (s Service) serve(w http.ResponseWriter, r *http.Request) {
+// serve checks the method, has the request handed its Book, and serves it
+// there.
+func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if function.RejectMethod(w, r) {
 		return
 	}
+	book, ok := h.Books.For(w, r)
+	if !ok {
+		return
+	}
+	Service{Ledger: book.Ledger, Store: book.Store, FolderID: book.FolderID, Book: book, Now: h.Now}.serve(w, r)
+}
+
+func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodPost:
 		s.create(w, r)
@@ -139,9 +184,13 @@ func (s Service) read(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
-	snap, err := s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Members, ledger.Categories, ledger.RecurringRules)
+	snap, err := s.snapshot(r)
 	if err != nil {
 		writeLedgerError(w, err)
+		return
+	}
+	if s.Book.KindMismatched(snap) {
+		s.Book.WriteKindMismatch(w)
 		return
 	}
 	model := ReadModel{
@@ -151,6 +200,8 @@ func (s Service) read(w http.ResponseWriter, r *http.Request) {
 		RecurringRules: []RecurringRule{},
 		LedgerURL:      snap.URL,
 		ServerTime:     now.In(ledger.IST).Format(time.RFC3339),
+		Books:          []Book{},
+		BooksSkipped:   []SkippedBookRow{},
 	}
 	all := ledger.ParseExpenses(snap.Rows[ledger.Expenses])
 	kept := pendingReimbursements(all)
@@ -176,7 +227,56 @@ func (s Service) read(w http.ResponseWriter, r *http.Request) {
 	for _, rule := range ledger.ParseRecurringRules(snap.Rows[ledger.RecurringRules]) {
 		model.RecurringRules = append(model.RecurringRules, RecurringRule(rule))
 	}
+	books, skipped := ledger.ParseBooks(snap.Rows[ledger.Books], s.Book.FamilyFolderID)
+	for _, b := range books {
+		model.Books = append(model.Books, Book{ID: b.FolderID, Name: b.Name, Kind: b.Kind, Accent: b.Accent, Roles: b.VisibleToRoles})
+	}
+	for _, row := range skipped {
+		model.BooksSkipped = append(model.BooksSkipped, SkippedBookRow(row))
+	}
 	httpjson.Write(w, http.StatusOK, model)
+}
+
+// snapshot reads what the read model is made of: the Book's Expenses and
+// Categories (and Recurring Rules for a Monthly Book), and the Household's
+// Members and list of Books.
+func (s Service) snapshot(r *http.Request) (ledger.Snapshot, error) {
+	own := []ledger.Tab{ledger.Expenses, ledger.Categories}
+	if s.Book.Layout().Has(ledger.RecurringRules) {
+		own = append(own, ledger.RecurringRules)
+	}
+	return s.readBook(r, own, ledger.Members, ledger.Books)
+}
+
+// writeSnapshot reads what a create or an edit is checked against: the
+// Book's Expenses and Categories, and the Household's Members.
+func (s Service) writeSnapshot(r *http.Request) (ledger.Snapshot, error) {
+	return s.readBook(r, []ledger.Tab{ledger.Expenses, ledger.Categories}, ledger.Members)
+}
+
+// readBook reads the tabs own from the Book's Ledger and the tabs household
+// from the Family Ledger. Family's is one read of its Ledger, as before
+// Books. Any other Book's own tabs come from its own Ledger, then the
+// Household's from the Family Ledger in one more read; its Ledger has no
+// Members or Books tab. A failure of the Book's own Ledger is explained
+// (deps.Book.Explain), so a Book whose folder cannot be reached says so on
+// every path; a failure of the Family Ledger is reported as it is.
+func (s Service) readBook(r *http.Request, own []ledger.Tab, household ...ledger.Tab) (ledger.Snapshot, error) {
+	if s.Book.IsFamily() {
+		return s.Ledger.Read(r.Context(), append(append([]ledger.Tab(nil), own...), household...)...)
+	}
+	snap, err := s.Ledger.Read(r.Context(), own...)
+	if err != nil {
+		return ledger.Snapshot{}, s.Book.Explain(r.Context(), err)
+	}
+	family, err := s.Book.FamilyLedger.Read(r.Context(), household...)
+	if err != nil {
+		return ledger.Snapshot{}, err
+	}
+	for _, tab := range household {
+		snap.Rows[tab] = family.Rows[tab]
+	}
+	return snap, nil
 }
 
 // pinHash is what the client compares a typed PIN against; nil when no PIN
