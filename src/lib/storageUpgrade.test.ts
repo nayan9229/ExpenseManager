@@ -10,6 +10,7 @@ import { IDBKeyRange, indexedDB } from 'fake-indexeddb'
 import { describe, expect, test } from 'vitest'
 import type { Expense, ReadModel } from './api'
 import { ExpenseDb } from './db'
+import { isBootstrapped, loadDeviceSettings, rememberedMemberId, speechLanguage } from './device'
 import { OfflineQueue } from './offlineQueue'
 import type { PutFile } from './upload'
 
@@ -254,6 +255,22 @@ describe('upgrading a phone that skipped a release (schema version 1)', () => {
     ])
     expect(await db.readModels.get('family')).toEqual({ book: 'family', model: keptModel, savedAt: KEPT_AT })
     expect(await db.settings.get('fem.bootstrapped')).toEqual({ key: 'fem.bootstrapped', value: '1' })
+    db.close()
+  })
+})
+
+describe('the device settings after the upgrade', () => {
+  test('a device that had Bootstrapped stays Bootstrapped for Family, and keeps its selected Member and language', async () => {
+    const { name, legacy } = names()
+    await phoneAtVersion2(name)
+    const db = new ExpenseDb(name, deps, legacy)
+
+    await loadDeviceSettings(db, null)
+
+    expect(isBootstrapped(undefined, 'family')).toBe(true)
+    expect(isBootstrapped(undefined, 'some-other-book')).toBe(false)
+    expect(rememberedMemberId()).toBe('ramesh')
+    expect(speechLanguage()).toBe('hi-IN')
     db.close()
   })
 })
