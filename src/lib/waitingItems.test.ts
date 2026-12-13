@@ -10,11 +10,12 @@
  */
 import { IDBKeyRange, indexedDB } from 'fake-indexeddb'
 import { afterEach, describe, expect, test } from 'vitest'
-import type { CreateExpenseInput, Expense } from './api'
+import type { Book, CreateExpenseInput, Expense } from './api'
 import { FAMILY_BOOK, setCurrentBook } from './book'
 import { ExpenseDb } from './db'
 import { OfflineQueue, refusalMessage, retryChoice } from './offlineQueue'
 import type { PutFile } from './upload'
+import { switchableBooks } from './bookSwitch'
 import { waitingView } from './waitingItems'
 import type { QueueItem, QueueState } from './db'
 
@@ -355,6 +356,17 @@ describe('how waiting items are counted and listed', () => {
     expect(ids(waitingView(items, FAMILY_BOOK, [FAMILY_BOOK]).refused)).toEqual(['s1', 'h1', 'f1'])
     // Family is always somewhere to look, even if the caller leaves it out.
     expect(ids(waitingView(items, FAMILY_BOOK, [HOME_BUILD]).refused)).toEqual(['s1', 'f1'])
+  })
+
+  test('with the Books the switch offers a Member’s Role: a kid’s Home Build item is listed in Family', () => {
+    const books: Book[] = [{ id: HOME_BUILD, name: 'Home Build', kind: 'whole', accent: 'brass', roles: ['admin', 'parent'] }]
+    const items = [item('h1', HOME_BUILD, 'needs-attention')]
+    const forKid = switchableBooks({ books }, 'kid').map((b) => b.id)
+    const forParent = switchableBooks({ books }, 'parent').map((b) => b.id)
+
+    expect(ids(waitingView(items, FAMILY_BOOK, forKid).refused)).toEqual(['h1'])
+    expect(ids(waitingView(items, FAMILY_BOOK, forParent).refused)).toEqual([])
+    expect(waitingView(items, FAMILY_BOOK, forParent).elsewhere).toEqual([{ book: HOME_BUILD, count: 1 }])
   })
 })
 

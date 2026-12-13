@@ -1,5 +1,6 @@
 import { ArrowLeft, Delete, ExternalLink, LockKeyhole, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
+import { useBookLook } from '../components/BookLook'
 import { Button } from '../components/Button'
 import type { Member } from '../lib/api'
 import { verifyPin } from '../lib/pin'
@@ -43,7 +44,7 @@ export function MemberPicker({ members, ledgerUrl, onSelect }: Props) {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-10">
       <header className="flex flex-col gap-2">
-        <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">Family Expenses</p>
+        <BookName />
         <h1 className="text-3xl font-bold leading-tight">Who are you?</h1>
       </header>
 
@@ -60,6 +61,16 @@ export function MemberPicker({ members, ledgerUrl, onSelect }: Props) {
       )}
     </main>
   )
+}
+
+/**
+ * The open Book's name over the picker, as Simple Mode shows it: "Family
+ * Expenses" in olive in Family, where the picker normally opens, and never
+ * Family's name while another Book is still open.
+ */
+function BookName() {
+  const look = useBookLook()
+  return <p className={`text-base font-semibold uppercase tracking-wide ${look.headerText}`}>{look.title ?? 'Family Expenses'}</p>
 }
 
 function MemberTile({ member, onTap }: { member: Member; onTap: () => void }) {
@@ -104,7 +115,7 @@ function AdminPinNotSet({ member, ledgerUrl, onBack }: { member: Member; ledgerU
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-10">
       <header className="flex flex-col gap-2">
-        <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">Family Expenses</p>
+        <BookName />
         <h1 className="text-3xl font-bold leading-tight">Admin PIN not set</h1>
       </header>
 
@@ -176,7 +187,7 @@ function PinEntry({ member, onBack, onVerified }: { member: Member; onBack: () =
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-10">
       <header className="flex flex-col gap-2">
-        <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">Family Expenses</p>
+        <BookName />
         <h1 className="text-3xl font-bold leading-tight">PIN for {member.name}</h1>
       </header>
 

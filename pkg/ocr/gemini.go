@@ -114,7 +114,10 @@ type apiError struct {
 // Read implements OCR.
 func (g *Gemini) Read(ctx context.Context, r Receipt) (Answer, error) {
 	file := part{InlineData: &inlineData{MIMEType: r.MIMEType, Data: base64.StdEncoding.EncodeToString(r.Bytes)}}
-	prompt := part{Text: Prompt}
+	prompt := part{Text: r.Prompt}
+	if r.Prompt == "" {
+		prompt.Text = Prompt
+	}
 	// Research answer 3: prompt before a single image, after a single PDF page.
 	parts := []part{prompt, file}
 	if r.MIMEType == "application/pdf" {
