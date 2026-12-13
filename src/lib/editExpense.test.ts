@@ -99,3 +99,36 @@ describe('toUpdateInput', () => {
     expect(toUpdateInput({ ...draftFromExpense(expense), receiptNumber: '' }, expense.id).receiptNumber).toBe('')
   })
 })
+
+describe('Payee on the Edit screen', () => {
+  const steel: Expense = { ...expense, category: 'Steel', payee: 'Sharma Steel' }
+
+  test('in a Whole Book the Payee is prefilled, and a changed one is sent normalised', () => {
+    const draft = draftFromExpense(steel, 'whole')
+
+    expect(draft.payee).toBe('Sharma Steel')
+    expect(toUpdateInput(draft, steel.id).payee).toBe('Sharma Steel')
+    expect(toUpdateInput({ ...draft, payee: '  Sharma   Steel Traders ' }, steel.id).payee).toBe('Sharma Steel Traders')
+  })
+
+  test('in a Whole Book a cleared Payee is sent blank, so the Ledger cell is emptied', () => {
+    expect(toUpdateInput({ ...draftFromExpense(steel, 'whole'), payee: '  ' }, steel.id).payee).toBe('')
+  })
+
+  test('an Expense kept from before Payee has none to send back, so the edit never wipes one', () => {
+    const { payee: _, ...older } = steel
+    const draft = draftFromExpense(older, 'whole')
+
+    expect(draft).not.toHaveProperty('payee')
+    expect(toUpdateInput(draft, steel.id)).not.toHaveProperty('payee')
+    expect(toUpdateInput({ ...draft, payee: 'Gupta Hardware' }, steel.id).payee).toBe('Gupta Hardware')
+  })
+
+  test('in a Monthly Book (Family) the draft and the edit carry no Payee, as before', () => {
+    const family: Expense = { ...expense, payee: '' }
+
+    expect(draftFromExpense(family)).not.toHaveProperty('payee')
+    expect(draftFromExpense(family, 'monthly')).not.toHaveProperty('payee')
+    expect(toUpdateInput(draftFromExpense(family, 'monthly'), family.id)).not.toHaveProperty('payee')
+  })
+})

@@ -4,6 +4,7 @@ import { Button } from '../components/Button'
 import { ExpenseForm } from '../components/ExpenseForm'
 import { ApiError, type Expense, type Member, type ReadModel } from '../lib/api'
 import { currentBook } from '../lib/book'
+import { bookKind } from '../lib/bookList'
 import { canEdit, draftFromExpense, toUpdateInput } from '../lib/editExpense'
 import { istToday } from '../lib/istDate'
 import type { ExpenseDraft } from '../lib/quickExpense'
@@ -99,6 +100,9 @@ export function EditExpense({ member, model, expense, onSaved, onDeleted, onCanc
     </Button>
   )
 
+  // A Whole Book's Expense shows and sends its Payee; a Monthly Book's never does.
+  const kind = bookKind(model, book)
+
   return (
     <ExpenseForm
       heading="Edit Expense"
@@ -106,7 +110,7 @@ export function EditExpense({ member, model, expense, onSaved, onDeleted, onCanc
       members={model.members}
       categories={model.categories}
       expenses={model.expenses}
-      initial={draftFromExpense(expense)}
+      initial={draftFromExpense(expense, kind)}
       today={today}
       excludeId={expense.id}
       editing
@@ -117,6 +121,7 @@ export function EditExpense({ member, model, expense, onSaved, onDeleted, onCanc
       onCancel={onCancel}
       footer={footer}
       receiptNumberField
+      payeeField={kind === 'whole'}
     />
   )
 }
