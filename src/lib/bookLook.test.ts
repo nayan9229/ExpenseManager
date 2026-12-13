@@ -16,25 +16,25 @@ const shop: Book = { id: SHOP, name: 'Shop', kind: 'monthly', accent: 'mocha', r
 const list = { books: [homeBuild, shop] }
 
 describe('the look of the open Book', () => {
-  test('Family keeps "Family Expenses" in olive and its mocha primary buttons, as before Books', () => {
+  test('Family marks "Family Expenses" in olive and keeps its mocha primary buttons, as before Books', () => {
     const look = bookLook(list, FAMILY_BOOK)
 
     expect(look).toEqual({ title: null, accent: 'olive' })
-    expect(lookClasses(look.accent)).toEqual({ headerText: 'text-olive-sage', primaryButton: 'bg-mocha text-warm-white' })
+    expect(lookClasses(look.accent)).toEqual({ mark: 'bg-olive-sage', headerText: 'text-olive-ink', primaryButton: 'bg-mocha text-warm-white' })
   })
 
   test('a brass Book shows its own name, with brass on the header name and the primary buttons', () => {
     const look = bookLook(list, HOME_BUILD)
 
     expect(look).toEqual({ title: 'Home Build', accent: 'brass' })
-    expect(lookClasses(look.accent)).toEqual({ headerText: 'text-brass', primaryButton: 'bg-brass text-mocha' })
+    expect(lookClasses(look.accent)).toEqual({ mark: 'bg-brass', headerText: 'text-brass-ink', primaryButton: 'bg-brass text-ink-deep' })
   })
 
   test('a mocha Book shows its own name, with mocha on the header name and the primary buttons', () => {
     const look = bookLook(list, SHOP)
 
     expect(look).toEqual({ title: 'Shop', accent: 'mocha' })
-    expect(lookClasses(look.accent)).toEqual({ headerText: 'text-mocha', primaryButton: 'bg-mocha text-warm-white' })
+    expect(lookClasses(look.accent)).toEqual({ mark: 'bg-mocha', headerText: 'text-mocha', primaryButton: 'bg-mocha text-warm-white' })
   })
 
   test('a rename or a new accent in the Books tab shows at the next read', () => {

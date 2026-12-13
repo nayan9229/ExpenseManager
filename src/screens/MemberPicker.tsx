@@ -1,7 +1,7 @@
-import { ArrowLeft, Delete, ExternalLink, LockKeyhole, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Delete, ExternalLink, LockKeyhole } from 'lucide-react'
 import { useState } from 'react'
-import { useBookLook } from '../components/BookLook'
 import { Button } from '../components/Button'
+import { Notice, Page, PageHeader } from '../components/ui'
 import type { Member } from '../lib/api'
 import { verifyPin } from '../lib/pin'
 
@@ -18,6 +18,10 @@ type View = { kind: 'tiles' } | { kind: 'pin'; member: Member } | { kind: 'pinNo
  * PIN is selected on one tap; a Member with a PIN (every Admin) types it
  * on a large keypad, checked against `pinHash` on the device (ADR-0002).
  * An Admin whose PIN is still blank in the Ledger is told so (story 13).
+ *
+ * The header carries the open Book's mark and name, as Simple Mode shows
+ * it: "Family Expenses" in Family, where the picker normally opens, and
+ * never Family's name while another Book is still open.
  */
 export function MemberPicker({ members, ledgerUrl, onSelect }: Props) {
   const [view, setView] = useState<View>({ kind: 'tiles' })
@@ -42,96 +46,90 @@ export function MemberPicker({ members, ledgerUrl, onSelect }: Props) {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-10">
-      <header className="flex flex-col gap-2">
-        <BookName />
-        <h1 className="text-3xl font-bold leading-tight">Who are you?</h1>
-      </header>
+    <Page>
+      <PageHeader title="Who are you?" />
 
       {members.length === 0 ? (
         <NoMembers ledgerUrl={ledgerUrl} />
       ) : (
-        <ul className="grid grid-cols-2 gap-4">
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {members.map((member) => (
-            <li key={member.memberId}>
+            <li key={member.memberId} className="flex">
               <MemberTile member={member} onTap={() => tap(member)} />
             </li>
           ))}
         </ul>
       )}
-    </main>
+    </Page>
   )
 }
 
-/**
- * The open Book's name over the picker, as Simple Mode shows it: "Family
- * Expenses" in olive in Family, where the picker normally opens, and never
- * Family's name while another Book is still open.
- */
-function BookName() {
-  const look = useBookLook()
-  return <p className={`text-base font-semibold uppercase tracking-wide ${look.headerText}`}>{look.title ?? 'Family Expenses'}</p>
-}
-
 function MemberTile({ member, onTap }: { member: Member; onTap: () => void }) {
+  const locked = member.pinHash !== null
   return (
     <button
       type="button"
       onClick={onTap}
-      aria-label={member.pinHash !== null ? `${member.name}, PIN required` : member.name}
+      aria-label={locked ? `${member.name}, PIN required` : member.name}
       className={
-        'flex min-h-touch w-full flex-col items-center gap-3 rounded-3xl bg-sand p-5 ' +
-        'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform'
+        'focus-ring press flex min-h-touch w-full flex-col items-center gap-3 rounded-sheet bg-leaf px-4 pt-6 pb-5 ' +
+        'shadow-sheet transition-colors hover:bg-wash/40 active:bg-wash'
       }
     >
-      <span
-        aria-hidden="true"
-        style={{ backgroundColor: member.avatarColor, color: textOn(member.avatarColor) }}
-        className="flex size-20 items-center justify-center rounded-full text-4xl font-bold"
-      >
-        {initialOf(member.name)}
-      </span>
-      <span className="flex items-center gap-2 text-xl font-semibold leading-tight">
-        {member.pinHash !== null && <LockKeyhole aria-hidden="true" className="size-5 shrink-0 text-brass" />}
-        {member.name}
+      <Avatar member={member} size="lg" />
+      <span className="flex flex-col items-center gap-1">
+        <span className="text-xl leading-tight font-semibold text-ink-deep">{member.name}</span>
+        {/* Which tiles ask for a PIN, said in words as well as by the lock. */}
+        <span className={'flex items-center gap-1.5 text-base text-ink-soft ' + (locked ? '' : 'invisible')}>
+          <LockKeyhole aria-hidden="true" className="size-4.5 shrink-0" strokeWidth={2.25} />
+          PIN
+        </span>
       </span>
     </button>
   )
 }
 
+/** The Member's initial on their own colour, in whichever ink reads on it. */
+function Avatar({ member, size }: { member: Member; size: 'lg' | 'md' }) {
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        backgroundColor: member.avatarColor,
+        color: textOn(member.avatarColor),
+      }}
+      className={
+        'flex shrink-0 items-center justify-center rounded-full bg-mocha font-figures font-semibold ' +
+        (size === 'lg' ? 'size-20 text-[2.6rem]' : 'size-14 text-[1.8rem]')
+      }
+    >
+      {initialOf(member.name)}
+    </span>
+  )
+}
+
 function NoMembers({ ledgerUrl }: { ledgerUrl: string }) {
   return (
-    <section role="alert" className="flex flex-col gap-5 rounded-3xl bg-sand p-6">
-      <p className="flex items-start gap-3 text-xl">
-        <TriangleAlert aria-hidden="true" className="mt-1 size-8 shrink-0 text-terracotta" />
-        The Ledger has no Members yet. Add one on the Members tab.
-      </p>
-      <OpenLedgerButton ledgerUrl={ledgerUrl} />
-    </section>
+    <Notice role="alert" tone="alert" boxed action={<OpenLedgerButton ledgerUrl={ledgerUrl} />}>
+      The Ledger has no Members yet. Add one on the Members tab.
+    </Notice>
   )
 }
 
 function AdminPinNotSet({ member, ledgerUrl, onBack }: { member: Member; ledgerUrl: string; onBack: () => void }) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-10">
-      <header className="flex flex-col gap-2">
-        <BookName />
-        <h1 className="text-3xl font-bold leading-tight">Admin PIN not set</h1>
-      </header>
+    <Page>
+      <PageHeader title="Admin PIN not set" trailing={<Avatar member={member} size="md" />} />
 
-      <section role="alert" className="flex flex-col gap-5 rounded-3xl bg-sand p-6">
-        <p className="flex items-start gap-3 text-xl">
-          <TriangleAlert aria-hidden="true" className="mt-1 size-8 shrink-0 text-terracotta" />
-          {member.name} has no PIN in the Ledger yet. Open it, find the Members tab, type a 4-digit PIN in the
-          PIN_Code cell, then come back and tap the avatar again.
-        </p>
-        <OpenLedgerButton ledgerUrl={ledgerUrl} />
-      </section>
+      <Notice role="alert" tone="alert" boxed action={<OpenLedgerButton ledgerUrl={ledgerUrl} />}>
+        {member.name} has no PIN in the Ledger yet. Open it, find the Members tab, type a 4-digit PIN in the PIN_Code cell, then come back
+        and tap the avatar again.
+      </Notice>
 
-      <Button icon={ArrowLeft} variant="secondary" onClick={onBack} className="w-full">
+      <Button icon={ArrowLeft} variant="secondary" onClick={onBack} className="mt-auto w-full">
         Back
       </Button>
-    </main>
+    </Page>
   )
 }
 
@@ -179,31 +177,34 @@ function PinEntry({ member, onBack, onVerified }: { member: Member; onBack: () =
     setDigits((d) => d.slice(0, -1))
   }
 
-  const key =
-    'flex h-20 items-center justify-center rounded-2xl bg-sand text-3xl font-semibold select-none ' +
-    'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.96] transition-transform ' +
-    'disabled:opacity-50'
+  const keyBase =
+    'focus-ring press flex h-20 items-center justify-center rounded-control font-figures text-[2.1rem] ' +
+    'font-semibold text-ink-deep select-none disabled:opacity-55'
+  const key = keyBase + ' bg-wash'
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-10">
-      <header className="flex flex-col gap-2">
-        <BookName />
-        <h1 className="text-3xl font-bold leading-tight">PIN for {member.name}</h1>
-      </header>
+    <Page>
+      <PageHeader title={<>PIN for {member.name}</>} trailing={<Avatar member={member} size="md" />} />
 
-      <div aria-label={`${digits.length} of ${PIN_LENGTH} digits entered`} className="flex justify-center gap-5">
-        {Array.from({ length: PIN_LENGTH }, (_, i) => (
-          <span
-            key={i}
-            aria-hidden="true"
-            className={'size-6 rounded-full border-4 border-mocha ' + (i < digits.length ? 'bg-mocha' : 'bg-transparent')}
-          />
-        ))}
+      <div className="flex flex-col items-center gap-3">
+        <div role="img" aria-label={`${digits.length} of ${PIN_LENGTH} digits entered`} className="flex justify-center gap-6 py-2">
+          {Array.from({ length: PIN_LENGTH }, (_, i) => (
+            <span
+              key={i}
+              aria-hidden="true"
+              className={
+                'size-5 rounded-full border-[3px] transition-colors ' +
+                (wrong ? 'border-terracotta-ink' : 'border-mocha') +
+                (i < digits.length ? ' bg-mocha' : ' bg-transparent')
+              }
+            />
+          ))}
+        </div>
+
+        <p role="alert" aria-live="assertive" className="min-h-7 text-center text-lg font-medium text-terracotta-ink">
+          {wrong && 'Wrong PIN. Try again.'}
+        </p>
       </div>
-
-      <p role="alert" aria-live="assertive" className="min-h-8 text-center text-lg text-terracotta">
-        {wrong && 'Wrong PIN. Try again.'}
-      </p>
 
       <div role="group" aria-label="PIN keypad" className="grid grid-cols-3 gap-3">
         {KEYS.map((k) => (
@@ -215,15 +216,21 @@ function PinEntry({ member, onBack, onVerified }: { member: Member; onBack: () =
         <button type="button" disabled={checking} onClick={() => void press('0')} className={key}>
           0
         </button>
-        <button type="button" disabled={checking} onClick={erase} aria-label="Erase last digit" className={key}>
-          <Delete aria-hidden="true" className="size-8" />
+        <button
+          type="button"
+          disabled={checking}
+          onClick={erase}
+          aria-label="Erase last digit"
+          className={keyBase + ' border-2 border-line'}
+        >
+          <Delete aria-hidden="true" className="size-8" strokeWidth={2} />
         </button>
       </div>
 
       <Button icon={ArrowLeft} variant="secondary" onClick={onBack} className="mt-auto w-full">
         Back
       </Button>
-    </main>
+    </Page>
   )
 }
 
@@ -232,14 +239,33 @@ function initialOf(name: string): string {
   return first ? first.toUpperCase() : '?'
 }
 
+/** The two inks an initial can take (app.css `--color-warm-white`, `--color-ink-deep`). */
+const LIGHT_INK = '#F3EDE1'
+const DARK_INK = '#2B2019'
+
+/** WCAG relative luminance of a `#rrggbb` colour (linearised sRGB). */
+function luminance(hex: string): number | null {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim())
+  if (!m) return null
+  const [r, g, b] = [m[1], m[2], m[3]].map((c) => {
+    const v = parseInt(c ?? '00', 16) / 255
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)
+}
+
+const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+
 /**
- * Mocha or Warm White, whichever reads on the avatar colour. Sand and Brass
- * are light enough that white text would fail AAA.
+ * Warm White or deep ink, whichever has the higher contrast on the avatar
+ * colour (WCAG, on linear luminance). On the palette's fills that is Warm
+ * White on olive (4.3:1) and terracotta (4.1:1) and deep ink on brass
+ * (4.6:1) and sand: each past 3:1 for an initial this large and bold.
  */
 function textOn(hex: string): string {
-  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
-  if (!m) return '#F3EDE1'
-  const [r, g, b] = [m[1], m[2], m[3]].map((c) => parseInt(c ?? '00', 16) / 255)
-  const luminance = 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)
-  return luminance > 0.4 ? '#4A3728' : '#F3EDE1'
+  const bg = luminance(hex)
+  if (bg === null) return LIGHT_INK
+  const light = luminance(LIGHT_INK) ?? 1
+  const dark = luminance(DARK_INK) ?? 0
+  return contrast(bg, light) >= contrast(bg, dark) ? LIGHT_INK : DARK_INK
 }

@@ -1,8 +1,9 @@
-import { ArrowLeft, Camera, Check, CircleAlert, CircleCheck, CircleDashed, CloudOff, FileText, ImageIcon, RefreshCw, ScanText, TriangleAlert, X } from 'lucide-react'
+import { ArrowLeft, Camera, Check, CircleAlert, CircleCheck, CloudOff, FileText, ImageIcon, RotateCw, ScanText, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useBookLook } from '../components/BookLook'
 import { Button } from '../components/Button'
-import { ExpenseForm } from '../components/ExpenseForm'
+import { ExpenseForm, backClass } from '../components/ExpenseForm'
+import { Notice, Page, PageHeader, Spinner } from '../components/ui'
 import { ApiError, duplicateReceiptOf, type Expense, type Member, type ReadModel } from '../lib/api'
 import { RECEIPT_WAITS_FOR_RECONNECT, isGoogleDisconnected } from '../lib/googleConnection'
 import { dayLabel, istToday } from '../lib/istDate'
@@ -17,6 +18,8 @@ import type { QueuedReceipt } from '../lib/db'
 import { browserIsOffline, isTransient } from '../lib/offlineQueue'
 import { formatRupees } from '../lib/rupees'
 import { UploadFailed } from '../lib/upload'
+
+const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ')
 
 type Props = {
   member: Member
@@ -67,47 +70,41 @@ function ReceiptPicker({ onPick, onCancel }: { onPick: (file: File) => void; onC
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-8">
-      <header className="flex items-center gap-3">
-        <Button icon={ArrowLeft} variant="secondary" onClick={onCancel}>
-          Back
-        </Button>
-        <h1 className="text-2xl font-bold leading-tight">Scan Receipt</h1>
-      </header>
+    <Page>
+      <PageHeader
+        size="form"
+        title="Scan Receipt"
+        back={
+          <Button icon={ArrowLeft} variant="secondary" onClick={onCancel} className={backClass}>
+            Back
+          </Button>
+        }
+      />
 
       {/* accept="image/*" on purpose: listing types makes iOS transcode (research section 2). */}
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={picked} />
       <input ref={gallery} type="file" accept="image/*" hidden onChange={picked} />
       <input ref={pdf} type="file" accept="application/pdf,.pdf" hidden onChange={picked} />
 
-      <button
-        type="button"
-        onClick={() => camera.current?.click()}
-        className={
-          `flex min-h-48 flex-col items-center justify-center gap-4 rounded-3xl ${primaryButton} p-6 text-center text-2xl font-bold ` +
-          'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform'
-        }
-      >
-        <Camera aria-hidden="true" className="size-16" strokeWidth={2} />
-        Take a photo
-      </button>
-      <div className="flex flex-col gap-4">
-        <Button icon={ImageIcon} variant="secondary" onClick={() => gallery.current?.click()} className="min-h-20 w-full text-xl">
+      <div className="flex flex-col gap-3">
+        <button
+          type="button"
+          onClick={() => camera.current?.click()}
+          className={cx('focus-ring press flex min-h-48 flex-col items-start justify-between gap-6 rounded-sheet p-6 text-left shadow-sheet', primaryButton)}
+        >
+          <Camera aria-hidden="true" className="size-12" strokeWidth={1.75} />
+          <span className="font-figures text-[2rem] leading-[1.05] font-semibold">Take a photo</span>
+        </button>
+        <Button icon={ImageIcon} variant="secondary" onClick={() => gallery.current?.click()} className="w-full justify-start">
           Choose from gallery
         </Button>
-        <Button icon={FileText} variant="secondary" onClick={() => pdf.current?.click()} className="min-h-20 w-full text-xl">
+        <Button icon={FileText} variant="secondary" onClick={() => pdf.current?.click()} className="w-full justify-start">
           Choose a PDF
         </Button>
       </div>
-      <p role="alert" className="min-h-8 text-xl font-semibold text-terracotta">
-        {error && (
-          <span className="flex items-start gap-3">
-            <CircleAlert aria-hidden="true" className="mt-0.5 size-7 shrink-0" />
-            {error}
-          </span>
-        )}
-      </p>
-    </main>
+      {/* Always in the page so screen readers hear it; it takes no room until there is a problem. */}
+      <div role="alert">{error && <Notice tone="alert">{error}</Notice>}</div>
+    </Page>
   )
 }
 
@@ -155,6 +152,7 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
   const [error, setError] = useState<string | null>(null)
   const [duplicate, setDuplicate] = useState<Duplicate | null>(null)
   const panel = useRef<HTMLElement>(null)
+  const { mark } = useBookLook()
   const ready = useRef<ReadyReceipt | null>(null)
   // Settles with the attached Receipt, or null when this try failed; Save awaits it.
   const pending = useRef<Promise<AttachedReceipt | null> | null>(null)
@@ -283,8 +281,6 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
     }
   }
 
-  const big = 'flex min-w-0 flex-1 items-start gap-3 text-left text-2xl font-semibold leading-snug'
-
   return (
     <ExpenseForm
       key={form.key}
@@ -305,31 +301,43 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
       payeeField={payeeField}
       payees={payees}
     >
-      <section ref={panel} aria-label="Receipt" aria-live="polite" className="flex scroll-mt-4 flex-col gap-4 rounded-3xl border-4 border-sand bg-warm-white p-5">
+      <section ref={panel} aria-label="Receipt" aria-live="polite" className="flex scroll-mt-4 flex-col gap-4 rounded-sheet bg-leaf p-5 shadow-sheet">
         {stage.kind !== 'removed' && (
-          <div className="flex items-center gap-4">
+          // A long line (no signal, Google disconnected) runs under the thumbnail, at full width.
+          <div className={stage.kind === 'offline' || stage.kind === 'disconnected' ? 'flex flex-col gap-4' : 'flex items-start gap-4'}>
             {preview ? (
-              <img src={preview} alt="The Receipt" className="size-24 shrink-0 rounded-2xl bg-sand object-cover" />
+              <img src={preview} alt="The Receipt" className="size-22 shrink-0 rounded-control border border-sand bg-wash object-cover" />
             ) : (
-              <span className="flex size-24 shrink-0 items-center justify-center rounded-2xl bg-sand">
-                {isPdf ? <FileText aria-hidden="true" className="size-12" /> : <ImageIcon aria-hidden="true" className="size-12" />}
+              <span className="flex size-22 shrink-0 items-center justify-center rounded-control bg-wash text-ink-soft">
+                {isPdf ? <FileText aria-hidden="true" className="size-10" strokeWidth={1.75} /> : <ImageIcon aria-hidden="true" className="size-10" strokeWidth={1.75} />}
               </span>
             )}
-            <StageText stage={stage} isPdf={isPdf} big={big} />
+            <StageText stage={stage} isPdf={isPdf} />
           </div>
         )}
-        {stage.kind === 'attached' && <ReadingText reading={stage.reading} onUse={applyOffer} />}
         {stage.kind === 'uploading' && (
-          <div role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stage.fraction * 100)} className="h-4 overflow-hidden rounded-full bg-sand">
-            <div className="h-full bg-olive-sage transition-[width]" style={{ width: `${Math.round(stage.fraction * 100)}%` }} />
+          <div
+            role="progressbar"
+            aria-label="Upload progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(stage.fraction * 100)}
+            className="h-3 overflow-hidden rounded-full bg-sand/70"
+          >
+            <div className={cx('h-full rounded-full transition-[width] motion-reduce:transition-none', mark)} style={{ width: `${Math.round(stage.fraction * 100)}%` }} />
+          </div>
+        )}
+        {stage.kind === 'attached' && (
+          <div className="border-t border-sand pt-4">
+            <ReadingText reading={stage.reading} onUse={applyOffer} />
           </div>
         )}
         {stage.kind === 'failed' && (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 border-t border-sand pt-4">
             <p className="text-lg">{stage.message} What you typed below is kept.</p>
-            {queueable.current && <p className="text-lg">Or tap Save: the Receipt stays on this phone and uploads by itself when the signal is back.</p>}
+            {queueable.current && <p className="text-lg text-ink-soft">Or tap Save: the Receipt stays on this phone and uploads by itself when the signal is back.</p>}
             {stage.retryable && (
-              <Button icon={RefreshCw} onClick={() => void run()} className="w-full">
+              <Button icon={RotateCw} onClick={() => void run()} className="w-full">
                 Try again
               </Button>
             )}
@@ -338,69 +346,78 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
             </Button>
           </div>
         )}
-        {stage.kind === 'removed' && <p className="text-xl font-semibold">No Receipt: this Expense will be saved without one.</p>}
+        {stage.kind === 'removed' && <p className="text-xl font-semibold text-ink-deep">No Receipt: this Expense will be saved without one.</p>}
         {duplicate && (
-          <div role="alert" className="flex flex-col gap-4 rounded-2xl border-4 border-terracotta p-4">
-            <p className={big}>
-              <TriangleAlert aria-hidden="true" className="mt-1 size-8 shrink-0 text-terracotta" />
-              <span>
-                This receipt was already added {onDay(duplicate.expense.expenseDate, today)} for {formatRupees(duplicate.expense.amount)}
-              </span>
-            </p>
-            <Button icon={Check} onClick={() => void submit(duplicate.draft, true)} disabled={busy} className="w-full">
-              Add anyway
-            </Button>
-            <Button icon={X} variant="secondary" onClick={onCancel} disabled={busy} className="w-full">
-              Don’t add it
-            </Button>
-          </div>
+          <Notice
+            role="alert"
+            tone="alert"
+            className={cx('text-xl', stage.kind !== 'removed' && 'border-t border-sand pt-4')}
+            action={
+              <div className="flex flex-col gap-3">
+                <Button icon={Check} onClick={() => void submit(duplicate.draft, true)} disabled={busy} className="w-full">
+                  Add anyway
+                </Button>
+                <Button icon={X} variant="secondary" onClick={onCancel} disabled={busy} className="w-full">
+                  Don’t add it
+                </Button>
+              </div>
+            }
+          >
+            This receipt was already added {onDay(duplicate.expense.expenseDate, today)} for {formatRupees(duplicate.expense.amount)}
+          </Notice>
         )}
       </section>
     </ExpenseForm>
   )
 }
 
-function StageText({ stage, isPdf, big }: { stage: Stage; isPdf: boolean; big: string }) {
+/** The Receipt's line beside its thumbnail: one icon, the words in the text face. */
+const big = 'flex min-w-0 flex-1 items-start gap-3 self-center text-left text-xl leading-snug font-semibold text-ink-deep'
+/** A longer line (no signal, Google disconnected): the same, a size down so it does not run down the sheet. */
+const long = 'flex min-w-0 flex-1 items-start gap-3 text-left text-lg leading-snug font-medium text-ink-deep'
+
+function StageText({ stage, isPdf }: { stage: Stage; isPdf: boolean }) {
+  const { headerText } = useBookLook()
   switch (stage.kind) {
     case 'preparing':
       return (
         <p className={big}>
-          <CircleDashed aria-hidden="true" className="mt-1 size-8 shrink-0 animate-spin text-brass" />
+          <Spinner className="mt-0.5 size-7 text-ink-soft" />
           {isPdf ? 'Getting the PDF ready…' : 'Shrinking the photo…'}
         </p>
       )
     case 'uploading':
       return (
         <p className={big}>
-          <CircleDashed aria-hidden="true" className="mt-1 size-8 shrink-0 animate-spin text-brass" />
+          <Spinner className="mt-0.5 size-7 text-ink-soft" />
           Uploading… {Math.round(stage.fraction * 100)}%
         </p>
       )
     case 'attached':
       return (
         <p className={big}>
-          <CircleCheck aria-hidden="true" className="mt-1 size-8 shrink-0 text-olive-sage" />
+          <CircleCheck aria-hidden="true" className={cx('mt-0.5 size-7 shrink-0', headerText)} strokeWidth={2.25} />
           Receipt attached
         </p>
       )
     case 'failed':
       return (
-        <p role="alert" className={big + ' text-terracotta'}>
-          <TriangleAlert aria-hidden="true" className="mt-1 size-8 shrink-0" />
+        <p role="alert" className={big + ' text-terracotta-ink'}>
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-7 shrink-0" strokeWidth={2.25} />
           The Receipt did not upload
         </p>
       )
     case 'offline':
       return (
-        <p className={big}>
-          <CloudOff aria-hidden="true" className="mt-1 size-8 shrink-0 text-olive-sage" />
+        <p className={long}>
+          <CloudOff aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-ink-soft" strokeWidth={2.25} />
           No signal. Tap Save: the Receipt stays on this phone and uploads when online.
         </p>
       )
     case 'disconnected':
       return (
-        <p className={big}>
-          <CloudOff aria-hidden="true" className="mt-1 size-8 shrink-0 text-olive-sage" />
+        <p className={long}>
+          <CloudOff aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-ink-soft" strokeWidth={2.25} />
           {RECEIPT_WAITS_FOR_RECONNECT}
         </p>
       )
@@ -412,18 +429,19 @@ function StageText({ stage, isPdf, big }: { stage: Stage; isPdf: boolean; big: s
 /** The OCR line under "Receipt attached". */
 function ReadingText({ reading, onUse }: { reading: Reading; onUse: (offer: { draft: ExpenseDraft; highlight: Highlight }) => void }) {
   const line = 'flex items-start gap-3 text-lg leading-snug'
+  const icon = 'mt-0.5 size-6 shrink-0 text-ink-soft'
   switch (reading.kind) {
     case 'reading':
       return (
         <p className={line}>
-          <CircleDashed aria-hidden="true" className="mt-0.5 size-6 shrink-0 animate-spin text-brass" />
+          <Spinner className={icon} />
           Reading the receipt…
         </p>
       )
     case 'filled':
       return (
         <p className={line}>
-          <ScanText aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-olive-sage" />
+          <ScanText aria-hidden="true" className={icon} strokeWidth={2.25} />
           {reading.unsure ? 'Filled in from the receipt. Please check the marked parts.' : 'Filled in from the receipt. Check it, then Save.'}
         </p>
       )
@@ -431,7 +449,7 @@ function ReadingText({ reading, onUse }: { reading: Reading; onUse: (offer: { dr
       return (
         <div className="flex flex-col gap-3">
           <p className={line}>
-            <ScanText aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-olive-sage" />
+            <ScanText aria-hidden="true" className={icon} strokeWidth={2.25} />
             The receipt has been read. Filling it in replaces what you typed.
           </p>
           <Button icon={ScanText} variant="secondary" onClick={() => onUse(reading)} className="w-full">
@@ -442,7 +460,7 @@ function ReadingText({ reading, onUse }: { reading: Reading; onUse: (offer: { dr
     case 'failed':
       return (
         <p role="status" className={line}>
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-terracotta" />
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-terracotta-ink" strokeWidth={2.25} />
           {reading.notice}
         </p>
       )

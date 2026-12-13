@@ -1,21 +1,29 @@
-import { RefreshCw } from 'lucide-react'
+import { RotateCw } from 'lucide-react'
 import { useUpdateReady } from '../lib/appUpdate'
 import { Button } from './Button'
+import { Notice } from './ui'
 
 /**
  * "New version ready" on the home screens once a new deploy has taken over
  * (src/lib/appUpdate.ts). The app also reloads by itself the next time it
- * goes to the background, so ignoring this is fine.
+ * goes to the background, so ignoring this is fine: a calm boxed notice with
+ * an outlined button, never competing with the screen's own main action.
  */
 export function UpdateBanner() {
   const ready = useUpdateReady()
   if (!ready) return null
   return (
-    <section role="status" className="flex flex-col gap-3 rounded-3xl bg-sand p-5 text-lg">
-      <p className="font-semibold">A new version of the app is ready.</p>
-      <Button icon={RefreshCw} onClick={() => window.location.reload()} className="w-full">
-        Reload now
-      </Button>
-    </section>
+    <Notice
+      role="status"
+      tone="info"
+      boxed
+      action={
+        <Button icon={RotateCw} variant="secondary" onClick={() => window.location.reload()} className="w-full">
+          Reload now
+        </Button>
+      }
+    >
+      <span className="font-semibold text-ink-deep">A new version of the app is ready.</span>
+    </Notice>
   )
 }

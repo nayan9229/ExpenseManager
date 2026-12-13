@@ -1,8 +1,8 @@
-import { CircleDashed, ExternalLink, RotateCw, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { CircleAlert, ExternalLink, FileText, RotateCw, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../lib/api'
 import { loadReceiptView, type ReceiptView } from '../lib/receipts'
-import { Button } from './Button'
+import { Spinner, onDarkButton, useModalFocus } from './ui'
 
 type Props = {
   /** The Expense's Drive file ID. */
@@ -62,47 +62,50 @@ export function ReceiptLightbox({ fileId, driveViewUrl, title, subtitle, onClose
     }
   }, [fileId, driveViewUrl, attempt])
 
-  // Escape closes; the page behind does not scroll; focus starts on Close.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      document.body.style.overflow = overflow
-    }
-  }, [onClose])
+  // Focus starts on Close and stays in the viewer; Escape closes; the page
+  // behind does not scroll; focus goes back to the thumbnail on close.
+  const ref = useRef<HTMLDivElement>(null)
+  useModalFocus(ref, onClose)
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex flex-col bg-mocha text-warm-white">
-      <div className="flex shrink-0 items-center justify-between gap-3 p-4 pt-[max(1rem,env(safe-area-inset-top))]">
-        <div className="flex min-w-0 flex-col">
-          <p className="truncate text-lg font-semibold">{title}</p>
-          {subtitle && <p className="truncate text-lg">{subtitle}</p>}
+    <div
+      ref={ref}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex flex-col bg-ink-deep text-warm-white outline-none"
+    >
+      <div className="safe-x flex shrink-0 items-center gap-4 border-b border-warm-white/15 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <p className="line-clamp-2 text-lg leading-snug font-semibold">{title}</p>
+          {subtitle && <p className="truncate text-base text-warm-white/85">{subtitle}</p>}
         </div>
-        <Button autoFocus icon={X} variant="secondary" onClick={onClose}>
-          Close
-        </Button>
+        <button type="button" data-autofocus onClick={onClose} className={`${onDarkButton.solid} shrink-0 px-5`}>
+          <X aria-hidden="true" className="size-6 shrink-0" strokeWidth={2.25} />
+          <span>Close</span>
+        </button>
       </div>
 
       {/* Pinch-zoom stays on: the viewport is scalable and touch-action allows it. */}
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] [touch-action:pan-x_pan-y_pinch-zoom]">
+      <div className="safe-x safe-bottom flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-auto pt-4 [touch-action:pan-x_pan-y_pinch-zoom]">
         {shown.state === 'loading' && (
-          <p role="status" className="flex items-center gap-3 text-2xl font-semibold">
-            <CircleDashed aria-hidden="true" className="size-9 shrink-0 animate-spin text-brass" />
+          <p role="status" className="flex items-center gap-3 text-xl font-semibold">
+            <Spinner className="size-8" />
             Loading the receipt…
           </p>
         )}
 
         {shown.state === 'error' && (
           <>
-            <p role="alert" className="max-w-sm text-center text-2xl font-semibold">
+            <p role="alert" className="flex max-w-sm flex-col items-center gap-3 text-center text-xl font-semibold">
+              <CircleAlert aria-hidden="true" className="size-9 shrink-0" strokeWidth={2} />
               {shown.message}
             </p>
-            <Button icon={RotateCw} variant="secondary" onClick={() => setAttempt((n) => n + 1)}>
-              Try again
-            </Button>
+            <button type="button" onClick={() => setAttempt((n) => n + 1)} className={onDarkButton.outline}>
+              <RotateCw aria-hidden="true" className="size-6 shrink-0" strokeWidth={2.25} />
+              <span>Try again</span>
+            </button>
           </>
         )}
 
@@ -114,7 +117,7 @@ export function ReceiptLightbox({ fileId, driveViewUrl, title, subtitle, onClose
 
 function ViewBody({ view, urls }: { view: ReceiptView; urls: Urls }) {
   if (view.kind === 'image') {
-    return <img src={urls.image} alt="The receipt" className="max-h-full max-w-full object-contain" />
+    return <img src={urls.image} alt="The receipt" className="max-h-full max-w-full rounded-control object-contain" />
   }
   const note =
     view.kind === 'pdf'
@@ -125,22 +128,17 @@ function ViewBody({ view, urls }: { view: ReceiptView; urls: Urls }) {
   return (
     <>
       {urls.thumb ? (
-        <img src={urls.thumb} alt="Preview of the receipt" className="max-h-[60dvh] max-w-full rounded-xl bg-warm-white object-contain" />
+        <img src={urls.thumb} alt="Preview of the receipt" className="max-h-[60dvh] max-w-full rounded-control bg-warm-white object-contain" />
       ) : (
-        <p className="text-xl">No preview yet.</p>
+        <p className="flex flex-col items-center gap-3 text-xl">
+          <FileText aria-hidden="true" className="size-10" strokeWidth={1.75} />
+          No preview yet.
+        </p>
       )}
-      <p className="max-w-sm text-center text-2xl font-semibold">{note}</p>
+      <p className="max-w-sm text-center text-xl font-semibold">{note}</p>
       {view.kind !== 'offline' && view.driveUrl && (
-        <a
-          href={view.driveUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={
-            'inline-flex min-h-touch min-w-touch items-center justify-center gap-3 rounded-2xl bg-sand px-6 py-3 ' +
-            'text-lg font-semibold leading-tight text-mocha outline-none focus-visible:ring-4 focus-visible:ring-olive-sage'
-          }
-        >
-          <ExternalLink aria-hidden="true" className="size-7 shrink-0" strokeWidth={2.25} />
+        <a href={view.driveUrl} target="_blank" rel="noopener noreferrer" className={onDarkButton.outline}>
+          <ExternalLink aria-hidden="true" className="size-6 shrink-0" strokeWidth={2.25} />
           <span>Open in Google Drive</span>
         </a>
       )}

@@ -32,7 +32,11 @@ export function useThumbnail(fileId: string): Thumb {
   return thumb
 }
 
-/** An 80px tappable Receipt thumbnail for the last-five list. */
+/**
+ * A 56px square, tappable Receipt thumbnail for the last-five list: the same
+ * size and corners as the Category emoji tile it stands in for, with a
+ * hairline edge so a white bill does not melt into the leaf.
+ */
 export function ReceiptThumb({ fileId, label, onOpen }: { fileId: string; label: string; onOpen: () => void }) {
   const thumb = useThumbnail(fileId)
   return (
@@ -40,22 +44,20 @@ export function ReceiptThumb({ fileId, label, onOpen }: { fileId: string; label:
       type="button"
       onClick={onOpen}
       aria-label={label}
-      className={
-        'relative flex w-20 min-h-touch shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-sand ' +
-        'outline-none focus-visible:ring-4 focus-visible:ring-olive-sage active:scale-[0.98] transition-transform'
-      }
+      aria-busy={thumb.state === 'loading' || undefined}
+      className="focus-ring press relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-control border border-sand bg-wash text-ink-soft"
     >
       {thumb.state === 'ready' ? (
         <>
           <img src={thumb.url} alt="" className="absolute inset-0 size-full object-cover" />
           {thumb.isPdf && (
-            <span className="absolute bottom-1 left-1 rounded-md bg-mocha px-1 text-base leading-tight font-bold text-warm-white">PDF</span>
+            <span className="absolute inset-x-0 bottom-0 bg-mocha/90 text-center text-base leading-snug font-bold text-warm-white">PDF</span>
           )}
         </>
       ) : thumb.state === 'loading' ? (
-        <ReceiptText aria-hidden="true" className="size-8 animate-pulse" />
+        <ReceiptText aria-hidden="true" className="size-7 animate-pulse motion-reduce:animate-none" strokeWidth={2} />
       ) : (
-        <FileText aria-hidden="true" className="size-8" />
+        <FileText aria-hidden="true" className="size-7" strokeWidth={2} />
       )}
     </button>
   )
