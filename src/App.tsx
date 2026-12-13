@@ -167,7 +167,11 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
   const [memberId, setMemberId] = useState<string | null>(() => rememberedMemberId())
   const [lastNonAdminId, setLastNonAdminId] = useState<string | null>(() => rememberedMemberId())
   const [adminId, setAdminId] = useState<string | null>(null)
-  const [adminView, setAdminView] = useState<{ month: Month; filter: string | null }>(() => ({ month: monthOf(new Date()), filter: null }))
+  const [adminView, setAdminView] = useState<{ month: Month; filter: string | null; payee: string | null }>(() => ({
+    month: monthOf(new Date()),
+    filter: null,
+    payee: null,
+  }))
   const [view, setView] = useState<View>({ kind: 'home', justSaved: null })
   /** The Admin's pairing modal, drawn over Admin Mode; closed whenever Admin Mode closes. */
   const [pairOpen, setPairOpen] = useState(false)
@@ -250,7 +254,7 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
           if (member.role === 'admin') {
             // PIN typed: Admin Mode until the app closes or locks. Not remembered.
             setAdminId(member.memberId)
-            setAdminView({ month: monthOf(new Date()), filter: null })
+            setAdminView({ month: monthOf(new Date()), filter: null, payee: null })
           } else {
             rememberMember(member.memberId)
             setMemberId(member.memberId)
@@ -316,6 +320,8 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
           onMonth={(month) => setAdminView((v) => ({ ...v, month }))}
           filter={adminView.filter}
           onFilter={(filter) => setAdminView((v) => ({ ...v, filter }))}
+          openPayee={adminView.payee}
+          onOpenPayee={(payee) => setAdminView((v) => ({ ...v, payee }))}
           justSaved={view.justSaved}
           justDeleted={view.justDeleted ?? null}
           onQuickExpense={(prefill) => setView({ kind: 'quickExpense', prefill })}
