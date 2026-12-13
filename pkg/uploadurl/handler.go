@@ -27,10 +27,17 @@ import (
 // MaxSize is the largest Receipt accepted, matching what OCR will read.
 const MaxSize = 20 << 20
 
-// Service is the function with its Receipt Store injected.
+// Wiring is the function wired to its seams.
+type Wiring struct {
+	// Books hands each request the Book it works on (deps.Books.For).
+	Books deps.Books
+}
+
+// Service is the function at work on one request, in the Book that request
+// was handed.
 type Service struct {
 	Store receiptstore.Store
-	// FolderID is the Household's Drive folder (GOOGLE_DRIVE_FOLDER_ID).
+	// FolderID is the Book's Drive folder.
 	FolderID string
 }
 
@@ -53,19 +60,19 @@ type Response struct {
 }
 
 // Handler is the guarded function: a valid Session first, then the work.
-func (s Service) Handler() http.HandlerFunc {
-	return session.Require(s.serve)
+func (h Wiring) Handler() http.HandlerFunc {
+	return session.Require(h.serve)
 }
 
 // Handler is the production entry point: the Session and the method are
-// checked first, then the Receipt Store is built from the environment.
+// checked first, then the Household's Books are built from the environment.
 func Handler(w http.ResponseWriter, r *http.Request) {
 	function.Production(func(r *http.Request) (http.HandlerFunc, error) {
 		d, err := deps.FromEnv(r.Context())
 		if err != nil {
 			return nil, err
 		}
-		return Service{Store: d.Store, FolderID: d.FolderID}.serve, nil
+		return Wiring{Books: d.Books}.serve, nil
 	})(w, r)
 }
 
@@ -74,10 +81,20 @@ var function = endpoint.Function{Name: "upload-url", Methods: []string{http.Meth
 
 var tempName = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.([a-z]+)$`)
 
-func (s Service) serve(w http.ResponseWriter, r *http.Request) {
+// serve checks the method, has the request handed its Book, and serves it
+// there.
+func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if function.RejectMethod(w, r) {
 		return
 	}
+	book, ok := h.Books.For(w, r)
+	if !ok {
+		return
+	}
+	Service{Store: book.Store, FolderID: book.FolderID}.serve(w, r)
+}
+
+func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	var req Request
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
 		httpjson.WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "The body must be JSON with name, mimeType, size and expenseDate")

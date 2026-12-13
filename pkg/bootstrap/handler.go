@@ -25,12 +25,19 @@ import (
 // configured Drive folder.
 const ReceiptsFolderName = "Receipts"
 
-// Service is the function with its Google seams injected. Production wires
-// the real Drive and Sheets (see Handler); tests inject the fakes.
+// Wiring is the function wired to its seams. Production wires the real
+// Drive and Sheets (see Handler); tests wire the fakes.
+type Wiring struct {
+	// Books hands each request the Book it works on (deps.Books.For).
+	Books deps.Books
+}
+
+// Service is the function at work on one request, in the Book that request
+// was handed.
 type Service struct {
 	Store  receiptstore.Store
 	Ledger ledger.Ledger
-	// FolderID is the Drive folder the Household lives in (GOOGLE_DRIVE_FOLDER_ID).
+	// FolderID is the Book's Drive folder.
 	FolderID string
 }
 
@@ -87,17 +94,27 @@ func mismatchOf(tab ledger.Tab, found []string) HeaderMismatch {
 }
 
 // Handler is the guarded function: a valid Session first, then the work.
-func (s Service) Handler() http.HandlerFunc {
-	return session.Require(s.serve)
+func (h Wiring) Handler() http.HandlerFunc {
+	return session.Require(h.serve)
 }
 
 // function is the `bootstrap` function's name and methods.
 var function = endpoint.Function{Name: "bootstrap", Methods: []string{http.MethodPost}}
 
-func (s Service) serve(w http.ResponseWriter, r *http.Request) {
+// serve checks the method, has the request handed its Book, and serves it
+// there.
+func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if function.RejectMethod(w, r) {
 		return
 	}
+	book, ok := h.Books.For(w, r)
+	if !ok {
+		return
+	}
+	Service{Store: book.Store, Ledger: book.Ledger, FolderID: book.FolderID}.serve(w, r)
+}
+
+func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	folder, err := s.Store.EnsureFolder(ctx, s.FolderID, ReceiptsFolderName)
@@ -165,13 +182,13 @@ func hasRows(rows [][]string) bool {
 }
 
 // Handler is the production entry point: the Session is checked first, then
-// the Google seams are built from the environment for this one request.
+// the Household's Books are built from the environment for this one request.
 func Handler(w http.ResponseWriter, r *http.Request) {
 	function.Production(func(r *http.Request) (http.HandlerFunc, error) {
 		d, err := deps.FromEnv(r.Context())
 		if err != nil {
 			return nil, err
 		}
-		return Service{Store: d.Store, Ledger: d.Ledger, FolderID: d.FolderID}.serve, nil
+		return Wiring{Books: d.Books}.serve, nil
 	})(w, r)
 }

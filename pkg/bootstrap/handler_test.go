@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nayan9229/ExpenseManager/pkg/bootstrap"
+	"github.com/nayan9229/ExpenseManager/pkg/deps"
 	"github.com/nayan9229/ExpenseManager/pkg/googleclient"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
@@ -33,9 +34,9 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	t.Setenv("JWT_SECRET", jwtSecret)
-	f := fixture{store: receiptstore.NewFake(), ledger: ledger.NewFake()}
-	svc := bootstrap.Service{Store: f.store, Ledger: f.ledger, FolderID: householdFolder}
-	f.srv = httptest.NewServer(svc.Handler())
+	books := deps.NewFake(householdFolder)
+	f := fixture{store: books.Family().Store, ledger: books.Family().Ledger}
+	f.srv = httptest.NewServer(bootstrap.Wiring{Books: books.Books()}.Handler())
 	t.Cleanup(f.srv.Close)
 	return f
 }

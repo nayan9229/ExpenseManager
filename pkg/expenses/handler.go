@@ -22,11 +22,20 @@ import (
 	"github.com/nayan9229/ExpenseManager/pkg/session"
 )
 
-// Service is the function with its Ledger and Receipt Store injected.
+// Wiring is the function wired to its seams.
+type Wiring struct {
+	// Books hands each request the Book it works on (deps.Books.For).
+	Books deps.Books
+	// Now is the server clock; nil means time.Now. Tests pin it.
+	Now func() time.Time
+}
+
+// Service is the function at work on one request, in the Book that request
+// was handed.
 type Service struct {
 	Ledger ledger.Ledger
 	// Store and FolderID are the Receipt Store a create's Drive_File_ID must
-	// point into (FolderID is GOOGLE_DRIVE_FOLDER_ID).
+	// point into (FolderID is the Book's Drive folder).
 	Store    receiptstore.Store
 	FolderID string
 	// Now is the server clock; nil means time.Now. Tests pin it.
@@ -83,30 +92,40 @@ type ReadModel struct {
 }
 
 // Handler is the guarded function: a valid Session first, then the work.
-func (s Service) Handler() http.HandlerFunc {
-	return session.Require(s.serve)
+func (h Wiring) Handler() http.HandlerFunc {
+	return session.Require(h.serve)
 }
 
 // function is the `expenses` function's name and methods.
 var function = endpoint.Function{Name: "expenses", Methods: []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete}}
 
 // Handler is the production entry point: the Session and the method are
-// checked first, then the Ledger is built from the environment for this one
-// request.
+// checked first, then the Household's Books are built from the environment
+// for this one request.
 func Handler(w http.ResponseWriter, r *http.Request) {
 	function.Production(func(r *http.Request) (http.HandlerFunc, error) {
 		d, err := deps.FromEnv(r.Context())
 		if err != nil {
 			return nil, err
 		}
-		return Service{Ledger: d.Ledger, Store: d.Store, FolderID: d.FolderID}.serve, nil
+		return Wiring{Books: d.Books}.serve, nil
 	})(w, r)
 }
 
-func (s Service) serve(w http.ResponseWriter, r *http.Request) {
+// serve checks the method, has the request handed its Book, and serves it
+// there.
+func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if function.RejectMethod(w, r) {
 		return
 	}
+	book, ok := h.Books.For(w, r)
+	if !ok {
+		return
+	}
+	Service{Ledger: book.Ledger, Store: book.Store, FolderID: book.FolderID, Now: h.Now}.serve(w, r)
+}
+
+func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodPost:
 		s.create(w, r)
