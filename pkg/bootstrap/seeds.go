@@ -36,7 +36,7 @@ var seedAdmin = ledger.Member{
 }
 
 // seedRows returns the rows to write into a tab that is empty. Tabs without
-// seeds (Expenses, Recurring_Rules) return nil.
+// seeds (Expenses, Recurring_Rules, Books) return nil.
 func seedRows(tab ledger.Tab) [][]string {
 	switch tab {
 	case ledger.Categories:

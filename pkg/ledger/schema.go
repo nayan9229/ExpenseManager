@@ -1,5 +1,6 @@
 // Package ledger is the Ledger seam: the Google Sheet that holds Expenses,
-// Members, Categories and Recurring Rules (GLOSSARY: Ledger; ADR-0001).
+// Members, Categories, Recurring Rules and the Household's list of Books
+// (GLOSSARY: Ledger; ADR-0001).
 // Sheets is the production implementation; Fake is what handler tests inject.
 //
 // The package also owns the schema (tab names and column order are the
@@ -13,7 +14,7 @@ import (
 	"time"
 )
 
-// Tab names the four sheets inside the Ledger.
+// Tab names a sheet inside the Ledger.
 type Tab string
 
 const (
@@ -21,10 +22,13 @@ const (
 	Members        Tab = "Members"
 	Categories     Tab = "Categories"
 	RecurringRules Tab = "Recurring_Rules"
+	// Books is the Household's list of Books other than Family, typed by the
+	// Admin into the Family Book's Ledger (ADR-0005).
+	Books Tab = "Books"
 )
 
 // Tabs lists every tab Bootstrap ensures, in creation order.
-var Tabs = []Tab{Expenses, Members, Categories, RecurringRules}
+var Tabs = []Tab{Expenses, Members, Categories, RecurringRules, Books}
 
 // Columns is the header row of each tab. The order is the contract (spec:
 // "Ledger schema"); new columns may only be appended.
@@ -37,7 +41,13 @@ var Columns = map[Tab][]string{
 	Members:        {"Member_ID", "Name", "Role", "Default_Payment_Method", "PIN_Code", "Avatar_Color"},
 	Categories:     {"Category_Name", "Icon_Emoji", "Color_Hex", "Monthly_Budget_Limit", "Visible_To_Roles"},
 	RecurringRules: {"Rule_ID", "Title", "Amount", "Category", "Due_Day_Of_Month"},
+	Books:          {"Book_Name", "Kind", "Drive_Folder_ID", "Accent_Color", "Visible_To_Roles"},
 }
+
+// addedLater are the tabs a Ledger may lack because it was made before the
+// app had them and Bootstrap has not run since. Read answers no rows for a
+// missing one instead of ErrNotFound, so an upgrade never fails a read.
+var addedLater = map[Tab]bool{Books: true}
 
 // SpreadsheetName is what Bootstrap calls the Ledger it creates when no
 // sheet ID is configured.
@@ -56,7 +66,9 @@ type Ledger interface {
 	Ensure(ctx context.Context) (Report, error)
 	// Read returns the data rows (everything below the header) of each tab
 	// in one round-trip. Rows are padded to the tab's column count and blank
-	// rows are kept, so an index into Rows[tab] is stable for Update.
+	// rows are kept, so an index into Rows[tab] is stable for Update. A
+	// missing tab is ErrNotFound, except the Books tab: a Ledger without one
+	// reads as having no rows there (at the cost of a second round-trip).
 	Read(ctx context.Context, tabs ...Tab) (Snapshot, error)
 	// Append adds rows after the last row of a tab. Cells are parsed as the
 	// Admin would type them (numbers stay numbers) but never as a formula.

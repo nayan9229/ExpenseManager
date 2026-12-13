@@ -110,6 +110,10 @@ func (f *Fake) Read(_ context.Context, tabs ...Tab) (Snapshot, error) {
 	snap := Snapshot{URL: URLFor(FakeSpreadsheetID), Rows: map[Tab][][]string{}}
 	for _, tab := range tabs {
 		t, ok := f.tabs[tab]
+		if !ok && addedLater[tab] {
+			snap.Rows[tab] = [][]string{}
+			continue
+		}
 		if !ok {
 			return Snapshot{}, fmt.Errorf("%w: tab %s", ErrNotFound, tab)
 		}
