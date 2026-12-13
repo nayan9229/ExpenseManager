@@ -36,6 +36,7 @@ func TestOnlyAmountColumnsStayNumeric(t *testing.T) {
 		Members:        {{0, 6}},          // PIN_Code keeps its leading zero
 		Categories:     {{0, 3}, {4, 5}},  // Monthly_Budget_Limit is column D
 		RecurringRules: {{0, 2}, {3, 4}},  // Amount is C, Due_Day_Of_Month is E
+		Books:          {{0, 5}},          // a Drive folder ID is never a number
 	}
 	for tab, want := range cases {
 		if got := textSpans(t, tab); !reflect.DeepEqual(got, want) {

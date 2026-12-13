@@ -27,6 +27,7 @@ import { ApiError, runBootstrap, type Category, type Expense, type Member, type 
 import { receiptNumberLine } from '../lib/receipts'
 import { markPaidBack, useMonthModel, usePendingReimbursements } from '../lib/adminData'
 import { currentBook } from '../lib/book'
+import { skippedBookLines } from '../lib/bookList'
 import {
   breakdown,
   burnRates,
@@ -222,6 +223,7 @@ export function AdminMode(props: Props) {
 
       <section className="flex flex-col gap-3">
         <h2 className="text-xl font-bold">Household tools</h2>
+        <SkippedBooks lines={skippedBookLines(data ?? model)} />
         <Button
           icon={ExternalLink}
           variant="secondary"
@@ -256,6 +258,25 @@ export function AdminMode(props: Props) {
         Switch Member
       </Button>
     </main>
+  )
+}
+
+/**
+ * The rows of the Ledger's Books tab the app could not read as a Book (spec
+ * user story 15), one plain line each, above the Ledger link that fixes
+ * them. Nothing at all when no row was skipped.
+ */
+function SkippedBooks({ lines }: { lines: string[] }) {
+  if (lines.length === 0) return null
+  return (
+    <ul aria-label="Skipped rows of the Books tab" className="flex flex-col gap-2 rounded-2xl bg-sand p-4 text-lg">
+      {lines.map((line) => (
+        <li key={line} className="flex items-start gap-2">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-terracotta" />
+          {line}
+        </li>
+      ))}
+    </ul>
   )
 }
 

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nayan9229/ExpenseManager/pkg/deps"
 	"github.com/nayan9229/ExpenseManager/pkg/googleclient"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/ocr"
@@ -70,11 +71,12 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	t.Setenv("JWT_SECRET", jwtSecret)
-	f := &fixture{store: receiptstore.NewFake(), ledger: ledger.NewFake(), model: ocr.NewFake()}
+	books := deps.NewFake(householdID)
+	f := &fixture{store: books.Family().Store, ledger: books.Family().Ledger, model: ocr.NewFake()}
 	f.ledger.Seed(ledger.Categories, categoryRows(householdCategories...)...)
 	f.model.Answer = ocr.Answer{FinishReason: "STOP", Text: pharmacyBill, ModelVersion: "gemini-3.5-flash-lite"}
 	f.receiptID = f.addReceipt(t, "image/jpeg", photo, 0)
-	f.srv = httptest.NewServer(ocr.Service{Store: f.store, Ledger: f.ledger, OCR: f.model, FolderID: householdID}.Handler())
+	f.srv = httptest.NewServer(ocr.Wiring{Books: books.Books(), OCR: f.model}.Handler())
 	t.Cleanup(f.srv.Close)
 	return f
 }

@@ -236,6 +236,29 @@ export type CreateExpenseResult = {
   replayed: boolean
 }
 
+/** What period a Book's Budgets cover (GLOSSARY: Monthly Book, Whole Book). */
+export type BookKind = 'monthly' | 'whole'
+
+/** The colour a Book other than Family shows its name and main buttons in. */
+export type BookAccent = 'brass' | 'mocha'
+
+/** A Book other than Family, as a valid row of the `Books` tab lists it (GLOSSARY: Book). */
+export type Book = {
+  /** The Book's Drive folder ID: its identity, and what `book` carries to the server. */
+  id: string
+  name: string
+  kind: BookKind
+  accent: BookAccent
+  /** `['all']` or the Roles that may open the Book, as a Category's `visibleToRoles`. */
+  roles: string[]
+}
+
+/** Why a row of the `Books` tab is not a Book. */
+export type BookSkipReason = 'NO_NAME' | 'NO_FOLDER_ID' | 'UNKNOWN_KIND' | 'DUPLICATE_FOLDER' | 'FAMILY_FOLDER'
+
+/** A row of the `Books` tab the Admin has to fix; `row` is the row number the sheet shows. */
+export type SkippedBookRow = { row: number; reason: BookSkipReason }
+
 /** What the `expenses` GET returns: everything a device needs to start. */
 export type ReadModel = {
   /** Active Expenses in the window (default 90 days back to tomorrow, IST), newest first. */
@@ -246,6 +269,14 @@ export type ReadModel = {
   ledgerUrl: string
   /** RFC 3339 in IST. */
   serverTime: string
+  /**
+   * The Household's Books other than Family, in `Books` tab order. Absent
+   * from an older server or an older copy kept on the phone: read it with
+   * `booksOf` (bookList.ts).
+   */
+  books?: Book[]
+  /** The `Books` rows that are not Books, in tab order. Absent as `books` is. */
+  booksSkipped?: SkippedBookRow[]
 }
 
 /** One thing Bootstrap ensured. */
@@ -315,6 +346,8 @@ export async function getReadModel(fetchImpl: typeof fetch = fetch, window: Expe
     recurringRules: Array.isArray(body.recurringRules) ? body.recurringRules : [],
     ledgerUrl: typeof body.ledgerUrl === 'string' ? body.ledgerUrl : '',
     serverTime: typeof body.serverTime === 'string' ? body.serverTime : '',
+    ...(Array.isArray(body.books) ? { books: body.books } : {}),
+    ...(Array.isArray(body.booksSkipped) ? { booksSkipped: body.booksSkipped } : {}),
   }
 }
 
