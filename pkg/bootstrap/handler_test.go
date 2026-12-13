@@ -181,7 +181,7 @@ func TestFirstRunSeedsCategoriesAndTheAdmin(t *testing.T) {
 	if rows := f.ledger.Tab(ledger.RecurringRules).Rows; len(rows) != 0 {
 		t.Errorf("Recurring_Rules seeded with %q, want none", rows)
 	}
-	wantSeeded := map[string]any{"Expenses": 0.0, "Members": 1.0, "Categories": 8.0, "Recurring_Rules": 0.0}
+	wantSeeded := map[string]any{"Expenses": 0.0, "Members": 1.0, "Categories": 8.0, "Recurring_Rules": 0.0, "Books": 0.0}
 	if !reflect.DeepEqual(report["seeded"], wantSeeded) {
 		t.Errorf("seeded = %v, want %v", report["seeded"], wantSeeded)
 	}
@@ -238,7 +238,7 @@ func TestSeedsOnlyTheEmptyTabs(t *testing.T) {
 	if rows := f.ledger.Tab(ledger.Categories).Rows; len(rows) != 8 {
 		t.Errorf("Categories has %d rows, want the 8 seeds", len(rows))
 	}
-	wantSeeded := map[string]any{"Expenses": 0.0, "Members": 0.0, "Categories": 8.0, "Recurring_Rules": 0.0}
+	wantSeeded := map[string]any{"Expenses": 0.0, "Members": 0.0, "Categories": 8.0, "Recurring_Rules": 0.0, "Books": 0.0}
 	if !reflect.DeepEqual(report["seeded"], wantSeeded) {
 		t.Errorf("seeded = %v, want %v", report["seeded"], wantSeeded)
 	}

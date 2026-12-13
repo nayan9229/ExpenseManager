@@ -163,7 +163,7 @@ func (s *Sheets) Ensure(ctx context.Context) (Report, error) {
 	}
 	if len(missing) > 0 && createdSpreadsheet && len(ss.Sheets) == 1 {
 		// A spreadsheet Drive just created holds one empty default sheet;
-		// drop it so the Ledger has exactly the four tabs.
+		// drop it so the Ledger has exactly its own tabs.
 		formats = append(formats, &sheets.Request{DeleteSheet: &sheets.DeleteSheetRequest{SheetId: ss.Sheets[0].Properties.SheetId}})
 	}
 	if len(formats) > 0 {
@@ -262,6 +262,48 @@ func (s *Sheets) Read(ctx context.Context, tabs ...Tab) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	read := tabs
+	values, err := s.batchGet(ctx, id, read)
+	if isMissingTab(err) {
+		// Google refuses the whole batch when one tab is missing and does
+		// not say which. A Ledger made before a tab was added lacks it, so
+		// ask again for the others: if they are all there, the missing one
+		// simply has no rows.
+		if read = withoutAddedLater(tabs); len(read) < len(tabs) {
+			values, err = nil, nil
+			if len(read) > 0 {
+				values, err = s.batchGet(ctx, id, read)
+			}
+		}
+	}
+	if err != nil {
+		return Snapshot{}, s.wrap("read", err)
+	}
+	snap := Snapshot{URL: URLFor(id), Rows: map[Tab][][]string{}}
+	for _, tab := range tabs {
+		snap.Rows[tab] = [][]string{}
+	}
+	for i, tab := range read {
+		if i >= len(values) {
+			break
+		}
+		for r, cells := range values[i].Values {
+			if r == 0 {
+				continue // the header
+			}
+			row := make([]string, len(cells))
+			for c, cell := range cells {
+				row[c] = cellString(cell)
+			}
+			snap.Rows[tab] = append(snap.Rows[tab], padRow(row, len(Columns[tab])))
+		}
+	}
+	return snap, nil
+}
+
+// batchGet reads every row of each tab in one round-trip; the answer holds
+// one range per tab, in the order asked.
+func (s *Sheets) batchGet(ctx context.Context, id string, tabs []Tab) ([]*sheets.ValueRange, error) {
 	ranges := make([]string, len(tabs))
 	for i, tab := range tabs {
 		ranges[i] = a1(tab, "")
@@ -274,28 +316,20 @@ func (s *Sheets) Read(ctx context.Context, tabs ...Tab) (Snapshot, error) {
 		Context(ctx).
 		Do()
 	if err != nil {
-		return Snapshot{}, s.wrap("read", err)
+		return nil, err
 	}
-	snap := Snapshot{URL: URLFor(id), Rows: map[Tab][][]string{}}
-	for i, tab := range tabs {
-		var values [][]any
-		if i < len(resp.ValueRanges) {
-			values = resp.ValueRanges[i].Values
+	return resp.ValueRanges, nil
+}
+
+// withoutAddedLater drops the tabs a Ledger may lack (see addedLater).
+func withoutAddedLater(tabs []Tab) []Tab {
+	var kept []Tab
+	for _, tab := range tabs {
+		if !addedLater[tab] {
+			kept = append(kept, tab)
 		}
-		rows := [][]string{}
-		for r, cells := range values {
-			if r == 0 {
-				continue // the header
-			}
-			row := make([]string, len(cells))
-			for c, cell := range cells {
-				row[c] = cellString(cell)
-			}
-			rows = append(rows, padRow(row, len(Columns[tab])))
-		}
-		snap.Rows[tab] = rows
 	}
-	return snap, nil
+	return kept
 }
 
 // Append implements Ledger.
@@ -342,12 +376,17 @@ func (s *Sheets) wrap(op string, err error) error {
 		return nil
 	}
 	var gerr *googleapi.Error
-	if errors.As(err, &gerr) {
-		if gerr.Code == 404 || (gerr.Code == 400 && strings.Contains(gerr.Message, "Unable to parse range")) {
-			return fmt.Errorf("%w: %s: %v", ErrNotFound, op, err)
-		}
+	if errors.As(err, &gerr) && (gerr.Code == 404 || isMissingTab(err)) {
+		return fmt.Errorf("%w: %s: %v", ErrNotFound, op, err)
 	}
 	return fmt.Errorf("ledger: %s: %w", op, err)
+}
+
+// isMissingTab reports whether err is Google refusing a range because the
+// spreadsheet, which does exist, has no tab of that name.
+func isMissingTab(err error) bool {
+	var gerr *googleapi.Error
+	return errors.As(err, &gerr) && gerr.Code == 400 && strings.Contains(gerr.Message, "Unable to parse range")
 }
 
 // a1 builds a quoted A1 reference like `'Recurring_Rules'!A1`; a blank cell

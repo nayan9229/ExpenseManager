@@ -26,6 +26,8 @@ type fakeSheetsAPI struct {
 	tabs     map[string][][]any
 	formulas []string
 	options  []string
+	// batchGets counts values.batchGet round-trips.
+	batchGets int
 }
 
 func newFakeSheetsAPI(t *testing.T) (*fakeSheetsAPI, *Sheets) {
@@ -77,9 +79,19 @@ func (api *fakeSheetsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(path, prefix)
 	switch {
 	case r.Method == http.MethodGet && rest == ":batchGet":
+		api.batchGets++
 		var ranges []map[string]any
 		for _, ref := range r.URL.Query()["ranges"] {
-			ranges = append(ranges, map[string]any{"range": ref, "values": api.tabs[tabOf(ref)]})
+			values, ok := api.tabs[tabOf(ref)]
+			if !ok {
+				// What Google answers for a tab the spreadsheet does not have.
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+					"code": 400, "message": "Unable to parse range: " + ref, "status": "INVALID_ARGUMENT",
+				}})
+				return
+			}
+			ranges = append(ranges, map[string]any{"range": ref, "values": values})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"valueRanges": ranges})
 	case r.Method == http.MethodPost && strings.HasSuffix(rest, ":append"), r.Method == http.MethodPut:

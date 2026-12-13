@@ -69,6 +69,23 @@ type RecurringRule struct {
 	DueDayOfMonth int     `json:"dueDayOfMonth"`
 }
 
+// Book is a valid Books row as the client sees it: a Book other than Family.
+type Book struct {
+	// ID is the Book's Drive folder ID, which a device sends back as `book`.
+	ID     string            `json:"id"`
+	Name   string            `json:"name"`
+	Kind   ledger.BookKind   `json:"kind"`
+	Accent ledger.BookAccent `json:"accent"`
+	Roles  []string          `json:"roles"`
+}
+
+// SkippedBookRow is a Books row that is not a Book, for the Admin to fix.
+type SkippedBookRow struct {
+	// Row is the row number as the sheet shows it (the header is row 1).
+	Row    int                   `json:"row"`
+	Reason ledger.BookSkipReason `json:"reason"`
+}
+
 // ReadModel is the GET response.
 type ReadModel struct {
 	// Expenses are the active Expenses in the window, newest Expense_Date
@@ -80,6 +97,10 @@ type ReadModel struct {
 	LedgerURL      string          `json:"ledgerUrl"`
 	// ServerTime is RFC 3339 in IST, the Household's clock.
 	ServerTime string `json:"serverTime"`
+	// Books are the Household's Books other than Family, in Books tab order.
+	Books []Book `json:"books"`
+	// BooksSkipped are the Books rows that are not Books, in tab order.
+	BooksSkipped []SkippedBookRow `json:"booksSkipped"`
 }
 
 // Handler is the guarded function: a valid Session first, then the work.
@@ -139,7 +160,7 @@ func (s Service) read(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
-	snap, err := s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Members, ledger.Categories, ledger.RecurringRules)
+	snap, err := s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Members, ledger.Categories, ledger.RecurringRules, ledger.Books)
 	if err != nil {
 		writeLedgerError(w, err)
 		return
@@ -151,6 +172,8 @@ func (s Service) read(w http.ResponseWriter, r *http.Request) {
 		RecurringRules: []RecurringRule{},
 		LedgerURL:      snap.URL,
 		ServerTime:     now.In(ledger.IST).Format(time.RFC3339),
+		Books:          []Book{},
+		BooksSkipped:   []SkippedBookRow{},
 	}
 	all := ledger.ParseExpenses(snap.Rows[ledger.Expenses])
 	kept := pendingReimbursements(all)
@@ -175,6 +198,13 @@ func (s Service) read(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, rule := range ledger.ParseRecurringRules(snap.Rows[ledger.RecurringRules]) {
 		model.RecurringRules = append(model.RecurringRules, RecurringRule(rule))
+	}
+	books, skipped := ledger.ParseBooks(snap.Rows[ledger.Books], s.FolderID)
+	for _, b := range books {
+		model.Books = append(model.Books, Book{ID: b.FolderID, Name: b.Name, Kind: b.Kind, Accent: b.Accent, Roles: b.VisibleToRoles})
+	}
+	for _, row := range skipped {
+		model.BooksSkipped = append(model.BooksSkipped, SkippedBookRow(row))
 	}
 	httpjson.Write(w, http.StatusOK, model)
 }
