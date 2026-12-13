@@ -35,6 +35,8 @@ type Service struct {
 	OCR    OCR
 	// FolderID is the Book's Drive folder.
 	FolderID string
+	// Kind is the Book's kind, which decides the prompt (PromptFor).
+	Kind ledger.BookKind
 }
 
 // Request is the POST body: the Drive file ID the upload returned.
@@ -76,7 +78,7 @@ func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	Service{Store: book.Store, Ledger: book.Ledger, OCR: h.OCR, FolderID: book.FolderID}.serve(w, r)
+	Service{Store: book.Store, Ledger: book.Ledger, OCR: h.OCR, FolderID: book.FolderID, Kind: book.Kind}.serve(w, r)
 }
 
 func (s Service) serve(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +129,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	categories := ledger.CategoryNames(ledger.ParseCategories(snap.Rows[ledger.Categories]))
 
-	answer, err := s.OCR.Read(ctx, Receipt{Bytes: content, MIMEType: file.MIMEType, Categories: categories})
+	answer, err := s.OCR.Read(ctx, Receipt{Bytes: content, MIMEType: file.MIMEType, Categories: categories, Prompt: PromptFor(s.Kind)})
 	if err != nil {
 		httpjson.WriteError(w, http.StatusBadGateway, "GEMINI_ERROR", err.Error())
 		return

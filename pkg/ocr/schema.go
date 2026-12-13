@@ -116,13 +116,34 @@ func categorySchema(categories []string) map[string]any {
 	}
 }
 
-// Prompt is the instruction sent with every Receipt.
-const Prompt = "This is a receipt, bill or invoice from India. Read it and fill every field of the schema. " +
-	"Use null for anything the receipt does not show; do not guess. totalAmount is the final amount paid. " +
-	"Pick the closest category from its list; when none fits, use Other if the list has it, otherwise null. " +
-	"Petrol, diesel, CNG, parking, tolls, autos, cabs and taxis are transport. " +
-	"receiptNumber is the bill, invoice or receipt number the merchant printed, not a GSTIN, phone number or payment reference. " +
-	"paymentMethod is UPI for UPI, GPay, PhonePe, Paytm or a VPA; Card for credit or debit cards; Cash; or Bank Transfer for NEFT, IMPS or RTGS."
+// promptReading and promptFields open and close the instruction sent with
+// every Receipt; familyHint goes between them in a Monthly Book.
+const (
+	promptReading = "This is a receipt, bill or invoice from India. Read it and fill every field of the schema. " +
+		"Use null for anything the receipt does not show; do not guess. totalAmount is the final amount paid. " +
+		"Pick the closest category from its list; when none fits, use Other if the list has it, otherwise null. "
+	// familyHint is the family-spending hint (spec "OCR"): a Whole Book's
+	// Categories are not a family's, so it is not told there.
+	familyHint   = "Petrol, diesel, CNG, parking, tolls, autos, cabs and taxis are transport. "
+	promptFields = "receiptNumber is the bill, invoice or receipt number the merchant printed, not a GSTIN, phone number or payment reference. " +
+		"paymentMethod is UPI for UPI, GPay, PhonePe, Paytm or a VPA; Card for credit or debit cards; Cash; or Bank Transfer for NEFT, IMPS or RTGS."
+)
+
+// Prompt is the instruction sent with a Receipt in a Monthly Book, Family
+// included.
+const Prompt = promptReading + familyHint + promptFields
+
+// WholePrompt is the instruction sent with a Receipt in a Whole Book: Prompt
+// without the family-spending hint.
+const WholePrompt = promptReading + promptFields
+
+// PromptFor is the instruction for a Receipt in a Book of kind.
+func PromptFor(kind ledger.BookKind) string {
+	if kind == ledger.KindWhole {
+		return WholePrompt
+	}
+	return Prompt
+}
 
 // Rejected is a model answer the phone cannot use: the handler's 422.
 type Rejected struct {
