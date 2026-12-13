@@ -18,6 +18,16 @@ type Fake struct {
 	Writes int
 	// Err, when set, is returned by every call.
 	Err error
+	// SpreadsheetID is the ID the Fake reports; blank means
+	// FakeSpreadsheetID. Tests with several Ledgers tell them apart by it.
+	SpreadsheetID string
+}
+
+func (f *Fake) id() string {
+	if f.SpreadsheetID == "" {
+		return FakeSpreadsheetID
+	}
+	return f.SpreadsheetID
 }
 
 // FakeTab is one sheet inside the Fake.
@@ -54,14 +64,14 @@ func (f *Fake) Tab(tab Tab) *FakeTab {
 }
 
 // Ensure implements Ledger.
-func (f *Fake) Ensure(context.Context) (Report, error) {
+func (f *Fake) Ensure(_ context.Context, layout Layout) (Report, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.Err != nil {
 		return Report{}, f.Err
 	}
 	report := Report{
-		SpreadsheetID: FakeSpreadsheetID, URL: URLFor(FakeSpreadsheetID),
+		SpreadsheetID: f.id(), URL: URLFor(f.id()),
 		TabCreated: map[Tab]bool{}, HeaderWritten: map[Tab]bool{}, HeaderExtended: map[Tab][]string{}, HeaderMismatch: map[Tab][]string{},
 	}
 	if !f.Exists {
@@ -69,19 +79,19 @@ func (f *Fake) Ensure(context.Context) (Report, error) {
 		f.Writes++
 		report.SpreadsheetCreated = true
 	}
-	for _, tab := range Tabs {
+	for _, tab := range layout.Tabs {
 		if t, ok := f.tabs[tab]; ok {
 			if !t.Frozen {
 				t.Frozen = true
 				f.Writes++
 			}
-			switch CheckHeader(tab, t.Header) {
+			switch layout.CheckHeader(tab, t.Header) {
 			case HeaderEmpty:
-				t.Header = append([]string(nil), Columns[tab]...)
+				t.Header = append([]string(nil), layout.Headers[tab]...)
 				f.Writes++
 				report.HeaderWritten[tab] = true
 			case HeaderShort:
-				missing := MissingHeaders(tab, t.Header)
+				missing := layout.MissingHeaders(tab, t.Header)
 				t.Header = append(t.Header, missing...)
 				f.Writes++
 				report.HeaderExtended[tab] = missing
@@ -90,7 +100,7 @@ func (f *Fake) Ensure(context.Context) (Report, error) {
 			}
 			continue
 		}
-		f.tabs[tab] = &FakeTab{Header: append([]string(nil), Columns[tab]...), Frozen: true}
+		f.tabs[tab] = &FakeTab{Header: append([]string(nil), layout.Headers[tab]...), Frozen: true}
 		f.Writes++
 		report.TabCreated[tab] = true
 	}
@@ -107,7 +117,7 @@ func (f *Fake) Read(_ context.Context, tabs ...Tab) (Snapshot, error) {
 	if !f.Exists {
 		return Snapshot{}, ErrNotFound
 	}
-	snap := Snapshot{URL: URLFor(FakeSpreadsheetID), Rows: map[Tab][][]string{}}
+	snap := Snapshot{URL: URLFor(f.id()), Rows: map[Tab][][]string{}}
 	for _, tab := range tabs {
 		t, ok := f.tabs[tab]
 		if !ok && addedLater[tab] {

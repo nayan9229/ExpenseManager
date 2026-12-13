@@ -38,6 +38,10 @@ type Service struct {
 	// point into (FolderID is the Book's Drive folder).
 	Store    receiptstore.Store
 	FolderID string
+	// Book is the Book the request was handed: whether it is Family, its
+	// kind, and the Family Ledger its Members and list of Books are read
+	// from.
+	Book deps.Book
 	// Now is the server clock; nil means time.Now. Tests pin it.
 	Now func() time.Time
 }
@@ -143,7 +147,7 @@ func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	Service{Ledger: book.Ledger, Store: book.Store, FolderID: book.FolderID, Now: h.Now}.serve(w, r)
+	Service{Ledger: book.Ledger, Store: book.Store, FolderID: book.FolderID, Book: book, Now: h.Now}.serve(w, r)
 }
 
 func (s Service) serve(w http.ResponseWriter, r *http.Request) {
@@ -179,7 +183,7 @@ func (s Service) read(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
-	snap, err := s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Members, ledger.Categories, ledger.RecurringRules, ledger.Books)
+	snap, err := s.snapshot(r)
 	if err != nil {
 		writeLedgerError(w, err)
 		return
@@ -218,7 +222,7 @@ func (s Service) read(w http.ResponseWriter, r *http.Request) {
 	for _, rule := range ledger.ParseRecurringRules(snap.Rows[ledger.RecurringRules]) {
 		model.RecurringRules = append(model.RecurringRules, RecurringRule(rule))
 	}
-	books, skipped := ledger.ParseBooks(snap.Rows[ledger.Books], s.FolderID)
+	books, skipped := ledger.ParseBooks(snap.Rows[ledger.Books], s.Book.FamilyFolderID)
 	for _, b := range books {
 		model.Books = append(model.Books, Book{ID: b.FolderID, Name: b.Name, Kind: b.Kind, Accent: b.Accent, Roles: b.VisibleToRoles})
 	}
@@ -226,6 +230,32 @@ func (s Service) read(w http.ResponseWriter, r *http.Request) {
 		model.BooksSkipped = append(model.BooksSkipped, SkippedBookRow(row))
 	}
 	httpjson.Write(w, http.StatusOK, model)
+}
+
+// snapshot reads what the read model is made of. Family's is one read of
+// its Ledger, as before Books. Any other Book's money (Expenses,
+// Categories, and Recurring Rules for a Monthly Book) comes from its own
+// Ledger, with its link; the Household's Members and list of Books come
+// from the Family Ledger, in one more read.
+func (s Service) snapshot(r *http.Request) (ledger.Snapshot, error) {
+	if s.Book.IsFamily() {
+		return s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Members, ledger.Categories, ledger.RecurringRules, ledger.Books)
+	}
+	tabs := []ledger.Tab{ledger.Expenses, ledger.Categories}
+	if s.Book.Layout().Has(ledger.RecurringRules) {
+		tabs = append(tabs, ledger.RecurringRules)
+	}
+	snap, err := s.Ledger.Read(r.Context(), tabs...)
+	if err != nil {
+		return ledger.Snapshot{}, err
+	}
+	household, err := s.Book.FamilyLedger.Read(r.Context(), ledger.Members, ledger.Books)
+	if err != nil {
+		return ledger.Snapshot{}, err
+	}
+	snap.Rows[ledger.Members] = household.Rows[ledger.Members]
+	snap.Rows[ledger.Books] = household.Rows[ledger.Books]
+	return snap, nil
 }
 
 // pinHash is what the client compares a typed PIN against; nil when no PIN

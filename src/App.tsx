@@ -298,6 +298,7 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
       members={model.data.members}
       categories={model.data.categories}
       expenses={model.data.expenses}
+      bookList={model.data}
       loadError={model.error}
       justSaved={view.justSaved}
       justDeleted={view.justDeleted}

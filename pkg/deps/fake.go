@@ -2,6 +2,7 @@ package deps
 
 import (
 	"sync"
+	"time"
 
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
@@ -15,6 +16,11 @@ type Fake struct {
 	mu             sync.Mutex
 	familyFolderID string
 	books          map[string]FakeBook
+	// listed is this Household's kept list of Books: its own, so nothing a
+	// test reads reaches another test.
+	listed *bookList
+	// now is the Household's clock, moved by Advance.
+	now time.Time
 }
 
 // FakeBook is the fakes behind one Book.
@@ -26,7 +32,26 @@ type FakeBook struct {
 // NewFake returns a Household whose Family Book lives in familyFolderID.
 // Every folder starts as an empty Drive: no Ledger, no Receipts.
 func NewFake(familyFolderID string) *Fake {
-	return &Fake{familyFolderID: familyFolderID, books: map[string]FakeBook{}}
+	return &Fake{
+		familyFolderID: familyFolderID,
+		books:          map[string]FakeBook{},
+		listed:         &bookList{},
+		now:            time.Date(2026, 10, 31, 9, 15, 0, 0, ledger.IST),
+	}
+}
+
+// Advance moves the Household's clock on by d: the kept list of Books ages
+// by it.
+func (f *Fake) Advance(d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.now = f.now.Add(d)
+}
+
+func (f *Fake) clock() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.now
 }
 
 // Family returns the fakes behind the Family Book.
@@ -53,5 +78,7 @@ func (f *Fake) Books() Books {
 			book := f.Book(folderID)
 			return Book{Ledger: book.Ledger, Store: book.Store, FolderID: folderID}
 		},
+		listed: f.listed,
+		now:    f.clock,
 	}
 }

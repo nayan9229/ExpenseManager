@@ -20,14 +20,16 @@ import {
   Wrench,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { BookSwitch } from '../components/BookSwitch'
 import { Button } from '../components/Button'
 import { OfflineQueuePanel } from '../components/OfflineQueuePanel'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { ApiError, runBootstrap, type Category, type Expense, type Member, type ReadModel } from '../lib/api'
 import { receiptNumberLine } from '../lib/receipts'
 import { markPaidBack, useMonthModel, usePendingReimbursements } from '../lib/adminData'
-import { currentBook } from '../lib/book'
+import { currentBook, useCurrentBook } from '../lib/book'
 import { skippedBookLines } from '../lib/bookList'
+import { bookTitle } from '../lib/bookSwitch'
 import {
   breakdown,
   burnRates,
@@ -116,13 +118,15 @@ export function AdminMode(props: Props) {
   const queue = reimbursableQueue(paidByMember(owed, filter), members)
   const due = dueNotLogged(data?.recurringRules ?? model.recurringRules, monthExpenses, month)
   const filterName = filter === null ? null : (members.find((m) => m.memberId === filter)?.name ?? 'Unknown')
+  const title = bookTitle(model, useCurrentBook())
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 px-5 py-10">
       <UpdateBanner />
       <header className="flex flex-col gap-2">
-        <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">Admin Mode</p>
+        <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">{title ? `Admin Mode · ${title}` : 'Admin Mode'}</p>
         <h1 className="text-3xl font-bold leading-tight">Hello, {member.name}.</h1>
+        <BookSwitch model={model} />
       </header>
 
       {/* A change refused after Save already let the Admin go (a late 409) waits here. */}

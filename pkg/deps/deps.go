@@ -84,5 +84,6 @@ func overGoogle(svc googleclient.Services, cfg googleclient.Config) Books {
 				FolderID: folderID,
 			}
 		},
+		listed: instanceList,
 	}
 }
