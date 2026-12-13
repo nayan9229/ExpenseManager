@@ -115,10 +115,11 @@ func parseBookKind(cell string) (BookKind, bool) {
 	}
 }
 
-// parseAccent reads Accent_Color: `mocha`, or `brass` for anything else.
+// parseAccent reads Accent_Color: `brass`, or `mocha` for anything else
+// (brass is too faint on Warm White to be the default).
 func parseAccent(cell string) BookAccent {
-	if BookAccent(strings.ToLower(strings.TrimSpace(cell))) == AccentMocha {
-		return AccentMocha
+	if BookAccent(strings.ToLower(strings.TrimSpace(cell))) == AccentBrass {
+		return AccentBrass
 	}
-	return AccentBrass
+	return AccentMocha
 }

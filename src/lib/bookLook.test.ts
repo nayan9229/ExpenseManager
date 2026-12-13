@@ -43,8 +43,8 @@ describe('the look of the open Book', () => {
     expect(bookLook(renamed, HOME_BUILD)).toEqual({ title: 'New House', accent: 'mocha' })
   })
 
-  test('a Book the list on screen does not name yet still shows a name, in brass, never as Family', () => {
-    expect(bookLook({}, HOME_BUILD)).toEqual({ title: 'Book', accent: 'brass' })
+  test('a Book the list on screen does not name yet still shows a name, in mocha, never as Family', () => {
+    expect(bookLook({}, HOME_BUILD)).toEqual({ title: 'Book', accent: 'mocha' })
   })
 
   test('no Book uses terracotta, which means alerts and over Budget only', () => {

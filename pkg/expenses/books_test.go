@@ -10,15 +10,15 @@ import (
 func TestTheReadModelListsTheBooksOfTheBooksTabInTabOrder(t *testing.T) {
 	f := newFixture(t)
 	f.ledger.Seed(ledger.Books,
-		[]string{"Home Build", "whole", "folder-build", "mocha", "admin, parent"},
+		[]string{"Home Build", "whole", "folder-build", "brass", "admin, parent"},
 		[]string{"Shop", "monthly", "folder-shop", "", ""},
 	)
 
 	body, _ := readModel(t, f)
 
 	want := []map[string]any{
-		{"id": "folder-build", "name": "Home Build", "kind": "whole", "accent": "mocha", "roles": []any{"admin", "parent"}},
-		{"id": "folder-shop", "name": "Shop", "kind": "monthly", "accent": "brass", "roles": []any{"all"}},
+		{"id": "folder-build", "name": "Home Build", "kind": "whole", "accent": "brass", "roles": []any{"admin", "parent"}},
+		{"id": "folder-shop", "name": "Shop", "kind": "monthly", "accent": "mocha", "roles": []any{"all"}},
 	}
 	if got := list(t, body, "books"); !reflect.DeepEqual(got, want) {
 		t.Errorf("books = %v\nwant    %v", got, want)
