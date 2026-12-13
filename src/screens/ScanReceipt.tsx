@@ -12,6 +12,7 @@ import { saveExpense } from '../lib/readModel'
 import { MAX_BYTES, NOT_A_RECEIPT, ReceiptRejected, receiptKind } from '../lib/receiptFile'
 import { readyReceipt, sendReceipt, type AttachedReceipt, type ReadyReceipt } from '../lib/receiptPipeline'
 import { currentBook } from '../lib/book'
+import { bookKind } from '../lib/bookList'
 import type { QueuedReceipt } from '../lib/db'
 import { browserIsOffline, isTransient } from '../lib/offlineQueue'
 import { formatRupees } from '../lib/rupees'
@@ -298,6 +299,7 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
       onSubmit={(draft) => void submit(draft)}
       onCancel={onCancel}
       receiptNumberField
+      payeeField={bookKind(model, book) === 'whole'}
     >
       <section ref={panel} aria-label="Receipt" aria-live="polite" className="flex scroll-mt-4 flex-col gap-4 rounded-3xl border-4 border-sand bg-warm-white p-5">
         {stage.kind !== 'removed' && (

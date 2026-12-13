@@ -135,6 +135,7 @@ function optimisticExpense(payload: CreateExpenseInput, receipt: QueuedReceipt |
     reimbursementStatus: payload.reimbursementStatus ?? 'none',
     status: 'active',
     receiptNumber: payload.receiptNumber ?? '',
+    payee: payload.payee ?? '',
   }
 }
 

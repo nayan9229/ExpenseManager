@@ -175,6 +175,26 @@ describe('toCreateInput', () => {
   })
 })
 
+describe('Payee on the draft (a Whole Book only)', () => {
+  const draft = { ...newDraft(ramesh, '2026-10-31'), amount: 45000, category: 'Steel' }
+
+  test('a blank draft has no Payee, and a draft without one sends none (Family, voice, an empty field)', () => {
+    expect(newDraft(ramesh, '2026-10-31')).not.toHaveProperty('payee')
+    expect(toCreateInput(draft, 'ramesh', 'id-1')).not.toHaveProperty('payee')
+    expect(toCreateInput({ ...draft, payee: '   ' }, 'ramesh', 'id-1')).not.toHaveProperty('payee')
+  })
+
+  test('a typed Payee is sent trimmed with its inner spaces collapsed', () => {
+    expect(toCreateInput({ ...draft, payee: '  Sharma   Steel ' }, 'ramesh', 'id-1')).toMatchObject({ payee: 'Sharma Steel' })
+  })
+
+  test('a Payee of 80 characters is fine, one of 81 is not', () => {
+    expect(draftProblem({ ...draft, payee: ` ${'ई'.repeat(40)}  ${'ई'.repeat(39)} ` }, '2026-10-31')).toBeNull()
+    expect(draftProblem({ ...draft, payee: '🧱'.repeat(80) }, '2026-10-31')).toBeNull()
+    expect(draftProblem({ ...draft, payee: 'x'.repeat(81) }, '2026-10-31')).toBe('The Payee can be at most 80 characters')
+  })
+})
+
 describe('newExpenseId', () => {
   test('is a lower-case UUID, different every time', () => {
     const a = newExpenseId()

@@ -67,3 +67,12 @@ describe('voice entry in a Whole Book', () => {
     expect(parseTranscript('700 plumber', shop, 'monthly').category).toBe('Household & Help')
   })
 })
+
+describe('Payee (ticket 13)', () => {
+  test('voice never sets the Payee, even when a name is said', () => {
+    const heard = parseTranscript('Paid Sharma Steel 45000 for steel by UPI', homeBuild, 'whole')
+
+    expect(heard).not.toHaveProperty('payee')
+    expect(heard).toMatchObject({ amount: 45000, category: 'Steel', paymentMethod: 'UPI' })
+  })
+})

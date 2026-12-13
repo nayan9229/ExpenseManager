@@ -60,6 +60,12 @@ export type ExpenseFormProps = {
    * Quick Expense, whose Expenses have no Receipt).
    */
   receiptNumberField?: boolean
+  /**
+   * Shows the "Payee" field (GLOSSARY: Payee): true in a Whole Book on
+   * Quick Expense, Scan and Edit; never in a Monthly Book. The screen
+   * decides with `bookKind(model, book) === 'whole'`.
+   */
+  payeeField?: boolean
 }
 
 /** "Check this" beside a highlighted field's title. */
@@ -69,6 +75,31 @@ function CheckThis() {
       <ScanEye aria-hidden="true" className="size-5 shrink-0 text-brass" />
       Please check
     </span>
+  )
+}
+
+/**
+ * The Payee input: optional, free text, checked against MAX_PAYEE by
+ * `draftProblem` on Save. Ticket 14 adds the suggestions here.
+ */
+function PayeeField({ id, value, title, onChange }: { id: string; value: string; title: ReactNode; onChange: (payee: string) => void }) {
+  return (
+    <>
+      <label htmlFor={id} className="text-lg font-semibold">
+        {title}
+      </label>
+      <input
+        id={id}
+        type="text"
+        value={value}
+        autoComplete="off"
+        autoCapitalize="words"
+        enterKeyHint="done"
+        placeholder="Who was paid, e.g. Sharma Steel"
+        onChange={(e) => onChange(e.target.value)}
+        className="min-h-touch w-full rounded-2xl border-2 border-mocha bg-warm-white px-4 text-xl outline-none focus-visible:ring-4 focus-visible:ring-olive-sage"
+      />
+    </>
   )
 }
 
@@ -106,12 +137,13 @@ export function ExpenseForm({
   highlight,
   onEdit,
   receiptNumberField = false,
+  payeeField = false,
 }: ExpenseFormProps) {
   const [draft, setDraft] = useState<ExpenseDraft>(initial)
   const [attempted, setAttempted] = useState(false)
   const [duplicateAccepted, setDuplicateAccepted] = useState(false)
   const [changed, setChanged] = useState<Partial<Record<keyof ExpenseDraft, boolean>>>({})
-  const ids = { note: useId(), date: useId(), amount: useId(), receiptNumber: useId() }
+  const ids = { note: useId(), date: useId(), amount: useId(), receiptNumber: useId(), payee: useId() }
 
   function change(patch: Partial<ExpenseDraft>) {
     setDraft((d) => ({ ...d, ...patch }))
@@ -282,6 +314,21 @@ export function ExpenseForm({
           <p className="text-lg">{dayLabel(draft.expenseDate, today)}</p>
         )}
       </section>
+
+      {payeeField && (
+        <section className={'flex flex-col gap-3' + flag('payee')}>
+          <PayeeField
+            id={ids.payee}
+            value={draft.payee ?? ''}
+            title={
+              <>
+                Payee <span className="font-normal">(optional)</span> {flagged('payee') && <CheckThis />}
+              </>
+            }
+            onChange={(payee) => change({ payee })}
+          />
+        </section>
+      )}
 
       <section className={'flex flex-col gap-3' + flag('note')}>
         <label htmlFor={ids.note} className={sectionTitle}>

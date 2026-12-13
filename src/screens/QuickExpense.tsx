@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { ExpenseForm } from '../components/ExpenseForm'
 import { ApiError, type Expense, type Member, type ReadModel } from '../lib/api'
 import { currentBook } from '../lib/book'
+import { bookKind } from '../lib/bookList'
 import { istToday } from '../lib/istDate'
 import { newDraft, newExpenseId, toCreateInput, type ExpenseDraft } from '../lib/quickExpense'
 import { saveExpense } from '../lib/readModel'
@@ -65,6 +66,7 @@ export function QuickExpense({ member, model, prefill, notice, onSaved, onCancel
       error={error}
       onSubmit={(draft) => void submit(draft)}
       onCancel={onCancel}
+      payeeField={bookKind(model, book) === 'whole'}
     >
       {notice}
     </ExpenseForm>

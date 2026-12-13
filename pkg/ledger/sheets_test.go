@@ -32,7 +32,7 @@ func textSpans(t *testing.T, tab Tab) []span {
 
 func TestOnlyAmountColumnsStayNumeric(t *testing.T) {
 	cases := map[Tab][]span{
-		Expenses:       {{0, 6}, {7, 17}}, // Amount is column G
+		Expenses:       {{0, 6}, {7, 18}}, // Amount is column G
 		Members:        {{0, 6}},          // PIN_Code keeps its leading zero
 		Categories:     {{0, 3}, {4, 5}},  // Monthly_Budget_Limit is column D
 		RecurringRules: {{0, 2}, {3, 4}},  // Amount is C, Due_Day_Of_Month is E
@@ -103,10 +103,27 @@ func TestColumnsRepairAppendsAreFormattedAsTextToo(t *testing.T) {
 	reqs := textFormatRequests(7, Columns[Expenses], 16)
 
 	if len(reqs) != 1 {
-		t.Fatalf("got %d requests, want one for Receipt_Number", len(reqs))
+		t.Fatalf("got %d requests, want one for Receipt_Number and Payee", len(reqs))
 	}
 	r := reqs[0].RepeatCell.Range
-	if r.StartColumnIndex != 16 || r.EndColumnIndex != 17 || r.StartRowIndex != 1 || r.SheetId != 7 {
-		t.Errorf("range = %+v, want column Q below the header on sheet 7", r)
+	if r.StartColumnIndex != 16 || r.EndColumnIndex != 18 || r.StartRowIndex != 1 || r.SheetId != 7 {
+		t.Errorf("range = %+v, want columns Q and R below the header on sheet 7", r)
+	}
+}
+
+// Repair of a v1.3.0 Ledger appends only Payee (column R) and formats it as
+// plain text, so a number-like Payee typed by hand stays text too.
+func TestPayeeAppendedByRepairIsFormattedAsText(t *testing.T) {
+	reqs := textFormatRequests(7, Columns[Expenses], 17)
+
+	if len(reqs) != 1 {
+		t.Fatalf("got %d requests, want one for Payee", len(reqs))
+	}
+	r := reqs[0].RepeatCell.Range
+	if Columns[Expenses][17] != "Payee" || r.StartColumnIndex != 17 || r.EndColumnIndex != 18 || r.StartRowIndex != 1 {
+		t.Errorf("range = %+v, want column R (Payee) below the header", r)
+	}
+	if got := reqs[0].RepeatCell.Cell.UserEnteredFormat.NumberFormat.Type; got != "TEXT" {
+		t.Errorf("format = %q, want TEXT", got)
 	}
 }
