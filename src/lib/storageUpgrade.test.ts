@@ -10,6 +10,8 @@ import { IDBKeyRange, indexedDB } from 'fake-indexeddb'
 import { describe, expect, test } from 'vitest'
 import type { Expense, ReadModel } from './api'
 import { ExpenseDb } from './db'
+import { OfflineQueue } from './offlineQueue'
+import type { PutFile } from './upload'
 
 const deps = { indexedDB, IDBKeyRange }
 let n = 0
@@ -73,7 +75,6 @@ const waitingV2 = () => [
     expenseId: 'new-1',
     payload: create('new-1'),
     receipt: { blob: new Blob([RECEIPT_BYTES], { type: 'image/jpeg' }), mimeType: 'image/jpeg', ext: 'jpg', fileHash: 'ab12' },
-    uploadedFileId: 'drive-9',
     queuedAt: '2026-10-31T09:15:00+05:30',
     attempts: 2,
     lastError: { status: 0, code: 'NETWORK', message: 'Failed to fetch' },
@@ -85,6 +86,8 @@ const waitingV2 = () => [
     kind: 'create',
     expenseId: 'new-2',
     payload: { ...create('new-2'), receiptNumber: '004521/A' },
+    receipt: { blob: new Blob(['%PDF-1.7'], { type: 'application/pdf' }), mimeType: 'application/pdf', ext: 'pdf', fileHash: 'cd34' },
+    uploadedFileId: 'drive-9',
     queuedAt: '2026-10-31T09:18:00+05:30',
     attempts: 1,
     lastError: { status: 409, code: 'DUPLICATE_RECEIPT', message: 'This receipt was already added', body: { code: 'DUPLICATE_RECEIPT', expense: expense('old-2') } },
@@ -251,6 +254,98 @@ describe('upgrading a phone that skipped a release (schema version 1)', () => {
     ])
     expect(await db.readModels.get('family')).toEqual({ book: 'family', model: keptModel, savedAt: KEPT_AT })
     expect(await db.settings.get('fem.bootstrapped')).toEqual({ key: 'fem.bootstrapped', value: '1' })
+    db.close()
+  })
+})
+
+describe('the first Sync after the upgrade', () => {
+  /** A fake Household server that records each request and stores what it is sent. */
+  function fakeServer() {
+    const calls: string[] = []
+    const bodies: unknown[] = []
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      calls.push(`${method} ${url}`)
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined
+      bodies.push(body)
+      if (url === '/api/upload-url') return Response.json({ uploadUrl: `https://drive.example/session/${body.name}`, folderId: 'm', folderPath: 'Receipts/2026/10-October', name: body.name })
+      if (method === 'DELETE') return Response.json(expense('old-1', { status: 'deleted' }))
+      return Response.json(expense(body.id, { ...body, updatedAt: '2026-10-31T10:00:00+05:30' }), { status: method === 'POST' ? 201 : 200 })
+    }
+    return { calls, bodies, fetchImpl }
+  }
+
+  async function upgradedPhone() {
+    const { name, legacy } = names()
+    await phoneAtVersion2(name)
+    const db = new ExpenseDb(name, deps, legacy)
+    const server = fakeServer()
+    const puts: { url: string; type: string; bytes: Uint8Array }[] = []
+    const put: PutFile = async (url, blob) => {
+      puts.push({ url, type: blob.type, bytes: await bytesOf(blob) })
+      return { status: 200, body: JSON.stringify({ id: `drive-${puts.length}` }) }
+    }
+    const queue = new OfflineQueue({ db, fetchImpl: server.fetchImpl, put, sleep: async () => {}, retryLater: () => {} })
+    return { db, server, puts, queue }
+  }
+
+  test('the app opens on the kept read model with the waiting changes laid over it, as before', async () => {
+    const { db, queue } = await upgradedPhone()
+
+    const shown = await queue.readModel()
+
+    // new-1 (edited to 500) and new-2 wait on top; old-1 has a delete waiting, so it is off the list.
+    expect(shown?.expenses.map((e) => [e.id, e.amount])).toEqual([
+      ['new-2', 450],
+      ['new-1', 500],
+      ['old-2', 250],
+    ])
+    expect(shown?.members).toEqual(keptModel.members)
+    expect(shown?.ledgerUrl).toBe(keptModel.ledgerUrl)
+    expect(await queue.rememberedAt()).toBe(KEPT_AT)
+    expect(await queue.waiting()).toEqual(
+      new Map([
+        ['new-1', 'pending'],
+        ['new-2', 'needs-attention'],
+        ['old-1', 'pending'],
+      ]),
+    )
+    db.close()
+  })
+
+  test('sends what was waiting to Family, once each, in the order it was saved, exactly as the previous release would have', async () => {
+    const { db, server, puts, queue } = await upgradedPhone()
+
+    const report = await queue.sync()
+
+    expect(server.calls).toEqual(['POST /api/upload-url', 'POST /api/expenses', 'PUT /api/expenses', 'DELETE /api/expenses?id=old-1'])
+    expect(server.bodies).toEqual([
+      { name: 'new-1.jpg', mimeType: 'image/jpeg', size: 8, expenseDate: '2026-10-31' },
+      { ...create('new-1'), driveFileId: 'drive-1', fileHash: 'ab12' },
+      { id: 'new-1', amount: 500 },
+      undefined,
+    ])
+    expect(puts).toEqual([{ url: 'https://drive.example/session/new-1.jpg', type: 'image/jpeg', bytes: RECEIPT_BYTES }])
+    // The refused item still waits for the Member, with its reason; nothing else is left.
+    expect(report).toEqual({ synced: 3, remaining: 1, unpaired: false })
+    expect((await queue.items()).map((i) => [i.seq, i.expenseId, i.state, i.lastError?.code, i.book])).toEqual([[4, 'new-2', 'needs-attention', 'DUPLICATE_RECEIPT', 'family']])
+    db.close()
+  })
+
+  test('"Add anyway" on the item that needed attention sends it to Family with the Receipt it had already uploaded', async () => {
+    const { db, server, puts, queue } = await upgradedPhone()
+    await queue.sync()
+    server.calls.length = 0
+    server.bodies.length = 0
+    puts.length = 0
+
+    await queue.retry(4, { force: true })
+
+    expect(server.calls).toEqual(['POST /api/expenses'])
+    expect(server.bodies).toEqual([{ ...create('new-2'), receiptNumber: '004521/A', force: true, driveFileId: 'drive-9', fileHash: 'cd34' }])
+    expect(puts).toEqual([])
+    expect(await queue.items()).toEqual([])
     db.close()
   })
 })

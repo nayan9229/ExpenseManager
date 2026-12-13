@@ -6,6 +6,11 @@
  * laid over it, so a queued Expense is listed at once, and taking an item
  * out of the queue (Discard) takes its change off the list too.
  *
+ * Every item carries the Book it was saved in (ADR-0005): stamped when the
+ * Member saves, never when it is sent. Sync sends every waiting item, each
+ * to its own Book, whichever Book is open; and each Book has its own kept
+ * read model, with only its own items laid over it.
+ *
  * Sync replays the queue oldest first. Transient failures (no answer, 5xx,
  * 429) keep the item and retry later, for ever; any other refusal marks it
  * "needs attention" until the Member taps Retry or Discard. Creates carry
@@ -13,7 +18,7 @@
  * stored row back (200) instead of a second row.
  */
 import { ApiError, createExpense, deleteExpense, updateExpense, type CreateExpenseInput, type Expense, type ReadModel, type UpdateExpenseInput } from './api'
-import { FAMILY_BOOK } from './book'
+import { currentBook, type BookId } from './book'
 import type { ExpenseDb, QueueError, QueueItem, QueueState, QueuedReceipt } from './db'
 import { byNewest } from './quickExpense'
 import { uploadReceipt, type PutFile } from './upload'
@@ -149,9 +154,9 @@ function nextToSend(items: QueueItem[]): QueueItem | undefined {
   return undefined
 }
 
-/** A new queue entry for `request`, stamped `queuedAt`. */
-function toItem(request: QueueRequest, queuedAt: string): QueueItem {
-  const base = { queuedAt, attempts: 0, lastError: null, state: 'pending' as const, book: FAMILY_BOOK }
+/** A new queue entry for `request`, stamped with `book` and `queuedAt`. */
+function toItem(request: QueueRequest, queuedAt: string, book: BookId): QueueItem {
+  const base = { book, queuedAt, attempts: 0, lastError: null, state: 'pending' as const }
   switch (request.kind) {
     case 'create':
       return { ...base, kind: 'create', payload: request.payload, expenseId: request.payload.id, ...(request.receipt ? { receipt: request.receipt } : {}) }
@@ -217,31 +222,32 @@ export class OfflineQueue {
     this.retryLater = retryLater
   }
 
-  /** Keeps the read model the server just answered, for the next start with no network. */
-  async remember(model: ReadModel): Promise<void> {
-    await this.db.readModels.put({ book: FAMILY_BOOK, model, savedAt: this.now().getTime() })
+  /** Keeps the read model the server just answered for `book`, for the next start with no network. */
+  async remember(model: ReadModel, book: BookId = currentBook()): Promise<void> {
+    await this.db.readModels.put({ book, model, savedAt: this.now().getTime() })
   }
 
-  /** When the kept read model was loaded (ms since epoch), or null when none is kept. */
-  async rememberedAt(): Promise<number | null> {
-    return (await this.db.readModels.get(FAMILY_BOOK))?.savedAt ?? null
+  /** When `book`'s kept read model was loaded (ms since epoch), or null when none is kept. */
+  async rememberedAt(book: BookId = currentBook()): Promise<number | null> {
+    return (await this.db.readModels.get(book))?.savedAt ?? null
   }
 
-  /** Every queued item, oldest first. */
-  async items(): Promise<QueueItem[]> {
-    return this.db.queue.orderBy('seq').toArray()
+  /** Every queued item of every Book, oldest first; with a `book`, that Book's only. */
+  async items(book?: BookId): Promise<QueueItem[]> {
+    if (book === undefined) return this.db.queue.orderBy('seq').toArray()
+    return this.db.queue.where('book').equals(book).sortBy('seq')
   }
 
-  /** The last server read model with every queued change laid over it, or null before the first load. */
-  async readModel(): Promise<ReadModel | null> {
-    const cached = await this.db.readModels.get(FAMILY_BOOK)
+  /** `book`'s last server read model with every queued change laid over it, or null before its first load. */
+  async readModel(book: BookId = currentBook()): Promise<ReadModel | null> {
+    const cached = await this.db.readModels.get(book)
     if (!cached) return null
-    return this.layOver(cached.model)
+    return this.layOver(cached.model, book)
   }
 
-  /** Any read model (a month, the pending Reimbursements) as it looks with every queued change applied. */
-  async layOver(model: ReadModel): Promise<ReadModel> {
-    return (await this.items()).reduce(overlay, model)
+  /** Any read model of `book` (a month, the pending Reimbursements) as it looks with every queued change of that Book applied. */
+  async layOver(model: ReadModel, book: BookId = currentBook()): Promise<ReadModel> {
+    return (await this.items(book)).reduce(overlay, model)
   }
 
   /** Which Expenses have a change still on the phone, and whether one of them needs attention. */
@@ -249,9 +255,12 @@ export class OfflineQueue {
     return waitingStates(await this.items())
   }
 
-  /** Writes the change to the queue, then runs Sync and reports what became of it. */
-  async save(request: QueueRequest): Promise<Saved> {
-    const item = toItem(request, istTimestamp(this.now()))
+  /**
+   * Writes the change to the queue, stamped with `book` (the Book that is
+   * open as the Member saves), then runs Sync and reports what became of it.
+   */
+  async save(request: QueueRequest, book: BookId = currentBook()): Promise<Saved> {
+    const item = toItem(request, istTimestamp(this.now()), book)
     const seq = await this.db.queue.add(item)
     this.watched.add(seq)
     const run = this.sync()
@@ -274,7 +283,7 @@ export class OfflineQueue {
     }
     if (outcome?.kind === 'done' && outcome.gone) throw outcome.gone
     if (outcome?.kind === 'done') return { expense: request.kind === 'delete' ? null : (outcome.expense ?? null), queued: false }
-    const shown = request.kind === 'delete' ? undefined : (await this.readModel())?.expenses.find((e) => e.id === item.expenseId)
+    const shown = request.kind === 'delete' ? undefined : (await this.readModel(book))?.expenses.find((e) => e.id === item.expenseId)
     return { expense: shown ?? (item.kind === 'create' ? optimisticExpense(item.payload, item.receipt, item.queuedAt) : null), queued: true }
   }
 
@@ -348,7 +357,7 @@ export class OfflineQueue {
       const outcome = await this.send(next)
       if (this.watched.has(next.seq)) this.outcomes.set(next.seq, outcome)
       if (outcome.kind === 'done') {
-        await this.settle(next.seq, outcome)
+        await this.settle(next.seq, outcome, next.book)
         synced++
         continue
       }
@@ -370,15 +379,18 @@ export class OfflineQueue {
     return { synced, remaining: await this.db.queue.count(), unpaired }
   }
 
-  /** One request (or, for a create with a Receipt, the upload and then the request). */
+  /**
+   * One request (or, for a create with a Receipt, the upload and then the
+   * request), always to the Book the item carries: never the current Book.
+   */
   private async send(item: QueueItem): Promise<Outcome> {
     try {
       if (item.kind === 'create') {
-        const { expense } = await createExpense(await this.withReceipt(item), this.fetchImpl)
+        const { expense } = await createExpense(await this.withReceipt(item), this.fetchImpl, item.book)
         return { kind: 'done', expense }
       }
-      if (item.kind === 'update') return { kind: 'done', expense: await updateExpense(item.payload, this.fetchImpl) }
-      await deleteExpense(item.payload.id, this.fetchImpl)
+      if (item.kind === 'update') return { kind: 'done', expense: await updateExpense(item.payload, this.fetchImpl, item.book) }
+      await deleteExpense(item.payload.id, this.fetchImpl, item.book)
       return { kind: 'done', removed: item.payload.id }
     } catch (err) {
       if (err instanceof ApiError && err.code === 'EXPENSE_NOT_FOUND' && item.kind !== 'create') {
@@ -405,7 +417,7 @@ export class OfflineQueue {
       const { blob, mimeType, ext } = item.receipt
       const uploaded = await uploadReceipt(
         { blob, name: `${item.payload.id}.${ext}`, mimeType, expenseDate: item.payload.expenseDate },
-        { fetchImpl: this.fetchImpl, ...(this.put ? { put: this.put } : {}), ...(this.sleep ? { sleep: this.sleep } : {}) },
+        { fetchImpl: this.fetchImpl, book: item.book, ...(this.put ? { put: this.put } : {}), ...(this.sleep ? { sleep: this.sleep } : {}) },
       )
       fileId = uploaded.fileId
       const id = fileId
@@ -414,11 +426,11 @@ export class OfflineQueue {
     return { ...item.payload, driveFileId: fileId, fileHash: item.receipt.fileHash }
   }
 
-  /** Takes a sent item out of the queue and puts the server's answer into the kept read model, together. */
-  private async settle(seq: number, { expense, removed }: Done): Promise<void> {
+  /** Takes a sent item out of the queue and puts the server's answer into the kept read model of the item's Book, together. */
+  private async settle(seq: number, { expense, removed }: Done, book: BookId): Promise<void> {
     await this.db.transaction('rw', this.db.queue, this.db.readModels, async () => {
       await this.db.queue.delete(seq)
-      const cached = await this.db.readModels.get(FAMILY_BOOK)
+      const cached = await this.db.readModels.get(book)
       if (!cached) return
       let model = cached.model
       if (expense) model = upsert(model, expense)
