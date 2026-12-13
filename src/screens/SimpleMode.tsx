@@ -10,6 +10,7 @@ import { ReceiptThumb } from '../components/ReceiptThumb'
 import { VoiceEntry, type VoiceResult } from '../components/VoiceEntry'
 import type { Category, Expense, Member, ReadModel } from '../lib/api'
 import { useCurrentBook } from '../lib/book'
+import { bookKind } from '../lib/bookList'
 import { bookTitle } from '../lib/bookSwitch'
 import { receiptNumberLine } from '../lib/receipts'
 import { dismissInstallHint, installHintDismissed } from '../lib/device'
@@ -66,6 +67,7 @@ export function SimpleMode({
   onEdit,
   onSwitch,
 }: Props) {
+  const voiceKind = bookKind(bookList, useCurrentBook())
   const today = istToday()
   const mine = lastFive(expenses, member.memberId)
   const queue = useOfflineQueue()
@@ -116,7 +118,7 @@ export function SimpleMode({
         </button>
       </div>
 
-      <VoiceEntry member={member} categories={categories} onResult={onVoice} />
+      <VoiceEntry member={member} categories={categories} kind={voiceKind} onResult={onVoice} />
 
       <InstallHint />
 

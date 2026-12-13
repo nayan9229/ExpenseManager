@@ -2,10 +2,12 @@
  * Voice entry's parser (spec: "Voice"): a transcript in, a partial Expense
  * out. Digits give the amount, keyword maps (English and transliterated
  * Hindi) give the Category and Payment Method, and what is left is the note.
+ * In a Whole Book only a Category's own name sets the Category: the family
+ * keyword lists are for Monthly Books.
  * Pure, so the whole behaviour is covered by table-driven tests; the result
  * only ever prefills the Quick Expense form, it is never saved as is.
  */
-import type { Category, PaymentMethod } from './api'
+import type { BookKind, Category, PaymentMethod } from './api'
 import { MAX_AMOUNT } from './keypad'
 
 export type VoiceDraft = {
@@ -150,9 +152,9 @@ function nameWords(name: string): string[] {
     .filter((w) => w.length >= 3 && w !== 'and')
 }
 
-function findCategory(tokens: Token[], categories: Category[]): string | undefined {
+function findCategory(tokens: Token[], categories: Category[], kind: BookKind): string | undefined {
   const lists = categories.map((c) => {
-    const known = CATEGORY_WORDS[normalName(c.name)]
+    const known = kind === 'monthly' ? CATEGORY_WORDS[normalName(c.name)] : undefined
     return { name: c.name, strong: [...nameWords(c.name), ...(known?.strong ?? [])], weak: known?.weak ?? [] }
   })
   for (const strength of ['strong', 'weak'] as const) {
@@ -195,7 +197,11 @@ function matches(key: string, word: string): boolean {
   return key === word || key === `${word}s` || key === `${word}es`
 }
 
-export function parseTranscript(transcript: string, categories: Category[]): VoiceDraft {
+/**
+ * `kind` is the kind of the Book the Expense goes in; left out it is
+ * Monthly, as every Book was before Books.
+ */
+export function parseTranscript(transcript: string, categories: Category[], kind: BookKind = 'monthly'): VoiceDraft {
   const tokens = tokenize(transcript)
   const keep = tokens.map(() => true)
   const draft: VoiceDraft = {}
@@ -219,7 +225,7 @@ export function parseTranscript(transcript: string, categories: Category[]): Voi
     }
   }
 
-  const category = findCategory(tokens.filter((_, i) => keep[i]), categories)
+  const category = findCategory(tokens.filter((_, i) => keep[i]), categories, kind)
   if (category !== undefined) draft.category = category
 
   const rest = tokens.filter((_, i) => keep[i])
