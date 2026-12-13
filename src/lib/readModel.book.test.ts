@@ -82,13 +82,15 @@ function fakeServer({ homeLedgerMissing = false } = {}) {
 afterEach(() => setCurrentBook(FAMILY_BOOK))
 
 describe('loading the read model of a Book', () => {
+  // The Admin's loads: only an Admin Bootstraps a Book other than Family
+  // (readModel.bootstrap.test.ts covers everyone else).
   test('Bootstraps that Book the first time only, and loads its own read model', async () => {
     const store = memoryStore()
     store.setItem('fem.bootstrapped', '1')
     const server = fakeServer()
 
-    const first = await loadReadModel({ fetchImpl: server.fetchImpl, store, queue: null, book: HOME_BUILD })
-    const second = await loadReadModel({ fetchImpl: server.fetchImpl, store, queue: null, book: HOME_BUILD })
+    const first = await loadReadModel({ fetchImpl: server.fetchImpl, store, queue: null, book: HOME_BUILD, role: 'admin' })
+    const second = await loadReadModel({ fetchImpl: server.fetchImpl, store, queue: null, book: HOME_BUILD, role: 'admin' })
     const family = await loadReadModel({ fetchImpl: server.fetchImpl, store, queue: null, book: FAMILY_BOOK })
 
     expect([first, second, family]).toEqual([homeModel, homeModel, familyModel])
@@ -99,11 +101,11 @@ describe('loading the read model of a Book', () => {
     const store = memoryStore()
     const ok = fakeServer()
     await loadReadModel({ fetchImpl: ok.fetchImpl, store, queue: null, book: FAMILY_BOOK })
-    await loadReadModel({ fetchImpl: ok.fetchImpl, store, queue: null, book: HOME_BUILD })
+    await loadReadModel({ fetchImpl: ok.fetchImpl, store, queue: null, book: HOME_BUILD, role: 'admin' })
     const broken = fakeServer({ homeLedgerMissing: true })
 
-    await expect(loadReadModel({ fetchImpl: broken.fetchImpl, store, queue: null, book: HOME_BUILD })).rejects.toMatchObject({ code: 'LEDGER_NOT_FOUND' })
-    await loadReadModel({ fetchImpl: ok.fetchImpl, store, queue: null, book: HOME_BUILD })
+    await expect(loadReadModel({ fetchImpl: broken.fetchImpl, store, queue: null, book: HOME_BUILD, role: 'admin' })).rejects.toMatchObject({ code: 'LEDGER_NOT_FOUND' })
+    await loadReadModel({ fetchImpl: ok.fetchImpl, store, queue: null, book: HOME_BUILD, role: 'admin' })
     await loadReadModel({ fetchImpl: ok.fetchImpl, store, queue: null, book: FAMILY_BOOK })
 
     expect(broken.calls).toEqual([`GET /api/expenses?book=${HOME_BUILD}`])
@@ -115,7 +117,7 @@ describe('loading the read model of a Book', () => {
     const server = fakeServer()
     setCurrentBook(HOME_BUILD)
 
-    const loaded = await loadReadModel({ fetchImpl: server.fetchImpl, store, queue: null })
+    const loaded = await loadReadModel({ fetchImpl: server.fetchImpl, store, queue: null, role: 'admin' })
 
     expect(loaded).toEqual(homeModel)
     expect(server.calls).toEqual([`POST /api/bootstrap?book=${HOME_BUILD}`, `GET /api/expenses?book=${HOME_BUILD}`])

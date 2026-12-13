@@ -140,7 +140,7 @@ export function AdminMode(props: Props) {
       </header>
 
       {/* A change refused after Save already let the Admin go (a late 409) waits here. */}
-      <OfflineQueuePanel items={offlineItems} expenses={model.expenses} book={book} openable={switchableBooks(model, member.role)} />
+      <OfflineQueuePanel items={offlineItems} expenses={model.expenses} book={book} openable={switchableBooks(model, member.role)} member={member} />
 
       <div className="grid grid-cols-2 gap-4">
         <button

@@ -43,7 +43,7 @@ async function setup(answer: { status: number; body: unknown }) {
     return Response.json(answer.body, { status: answer.status })
   }
   const queue = new OfflineQueue({ db: new ExpenseDb(`edit-${++dbCount}`, { indexedDB, IDBKeyRange }), fetchImpl, retryLater: () => {} })
-  await queue.remember(model)
+  await queue.remember(model, FAMILY_BOOK)
   const cached = () => client.getQueryData<ReadModel>(readModelKey(FAMILY_BOOK))
   return { client, calls, queue, cached }
 }

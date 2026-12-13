@@ -221,6 +221,50 @@ describe('Sync across Books', () => {
   })
 })
 
+describe('a Book whose server answers fail for now', () => {
+  /**
+   * The Household's server, except that every request naming Home Build
+   * fails the way `fail` says: a Google hiccup (a plain 502 GOOGLE_ERROR)
+   * or no answer at all.
+   */
+  const homeBuildFails = (server: ReturnType<typeof fakeServer>, fail: 'google' | 'network'): typeof fetch => async (input, init) => {
+    if (new URL(String(input), 'http://x').searchParams.get('book') === HOME_BUILD) {
+      server.calls.push(`${init?.method ?? 'GET'} ${String(input)}`)
+      if (fail === 'network') throw new TypeError('Failed to fetch')
+      return Response.json({ code: 'GOOGLE_ERROR', message: 'googleapi: Error 503: backend error' }, { status: 502 })
+    }
+    return server.fetchImpl(input, init)
+  }
+
+  for (const fail of ['google', 'network'] as const) {
+    test(`holds back only that Book’s items: Family’s are still sent in the same run (${fail} failure)`, async () => {
+      const { db, server, queue } = setup()
+      server.goOffline()
+      setCurrentBook(HOME_BUILD)
+      await queue.save({ kind: 'create', payload: input('home-new') })
+      await queue.save({ kind: 'update', payload: { id: 'home-new', amount: 500 } })
+      setCurrentBook(FAMILY_BOOK)
+      await queue.save({ kind: 'create', payload: input('fam-new', { category: 'Groceries' }) })
+      await queue.sync()
+      server.goOnline()
+      const waits: number[] = []
+      const sending = new OfflineQueue({ db, fetchImpl: homeBuildFails(server, fail), now: () => NOW, retryLater: (ms) => void waits.push(ms) })
+
+      const report = await sending.sync()
+
+      expect(report).toMatchObject({ synced: 1, remaining: 2 })
+      expect(server.calls).toEqual([`POST /api/expenses?book=${HOME_BUILD}`, 'POST /api/expenses'])
+      expect(server.ledger('family').has('fam-new')).toBe(true)
+      // Home Build's items wait, in their order, for the next run; nothing needs the Member.
+      expect((await sending.items()).map((i) => [i.expenseId, i.kind, i.book, i.state])).toEqual([
+        ['home-new', 'create', HOME_BUILD, 'pending'],
+        ['home-new', 'update', HOME_BUILD, 'pending'],
+      ])
+      expect(waits).toHaveLength(1)
+    })
+  }
+})
+
 describe('the kept read model of each Book', () => {
   test('is kept apart: one Book’s never shows as another’s, and a Book never loaded has none', async () => {
     const { queue } = setup()
@@ -239,14 +283,14 @@ describe('the kept read model of each Book', () => {
     expect([await timed.rememberedAt(FAMILY_BOOK), await timed.rememberedAt(HOME_BUILD), await timed.rememberedAt('never-opened')]).toEqual([1_000, 2_000, null])
   })
 
-  test('with no Book named it is the current Book’s that is kept and read', async () => {
+  test('asked with no Book named, it is the current Book’s that is read', async () => {
     const { queue } = setup()
 
-    await queue.remember(familyModel)
+    await queue.remember(familyModel, FAMILY_BOOK)
     setCurrentBook(HOME_BUILD)
     expect(await queue.readModel()).toBeNull()
     expect(await queue.rememberedAt()).toBeNull()
-    await queue.remember(homeModel)
+    await queue.remember(homeModel, HOME_BUILD)
 
     expect(await queue.readModel()).toEqual(homeModel)
     expect(await queue.rememberedAt()).toBe(NOW.getTime())

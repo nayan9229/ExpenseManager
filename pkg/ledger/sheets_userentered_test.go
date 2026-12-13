@@ -28,6 +28,9 @@ type fakeSheetsAPI struct {
 	options  []string
 	// batchGets counts values.batchGet round-trips.
 	batchGets int
+	// batchUpdates counts spreadsheets.batchUpdate calls (adding a tab,
+	// freezing or formatting one): writes.
+	batchUpdates int
 }
 
 func newFakeSheetsAPI(t *testing.T) (*fakeSheetsAPI, *Sheets) {
@@ -71,6 +74,22 @@ func (api *fakeSheetsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	api.mu.Lock()
 	defer api.mu.Unlock()
 	path, _ := url.PathUnescape(r.URL.EscapedPath())
+	switch {
+	case r.Method == http.MethodGet && path == "/v4/spreadsheets/sheet-1":
+		// The spreadsheet's tabs, each with row 1 frozen.
+		var tabs []map[string]any
+		id := 0
+		for title := range api.tabs {
+			id++
+			tabs = append(tabs, map[string]any{"properties": map[string]any{"sheetId": id, "title": title, "gridProperties": map[string]any{"frozenRowCount": 1}}})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"sheets": tabs})
+		return
+	case r.Method == http.MethodPost && path == "/v4/spreadsheets/sheet-1:batchUpdate":
+		api.batchUpdates++
+		_ = json.NewEncoder(w).Encode(map[string]any{"replies": []any{}})
+		return
+	}
 	const prefix = "/v4/spreadsheets/sheet-1/values"
 	if !strings.HasPrefix(path, prefix) {
 		http.Error(w, "unexpected "+path, http.StatusNotFound)

@@ -41,6 +41,9 @@ type Service struct {
 	Store receiptstore.Store
 	// FolderID is the Book's Drive folder.
 	FolderID string
+	// Book is the Book the request was handed; its Google failures are
+	// explained by it (deps.Book.Explain).
+	Book deps.Book
 }
 
 // Handler is the guarded function: a valid Session first, then the work.
@@ -73,7 +76,7 @@ func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	Service{Store: book.Store, FolderID: book.FolderID}.serve(w, r)
+	Service{Store: book.Store, FolderID: book.FolderID, Book: book}.serve(w, r)
 }
 
 func (s Service) serve(w http.ResponseWriter, r *http.Request) {
@@ -85,13 +88,13 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	file, err := receiptstore.Locate(ctx, s.Store, s.FolderID, id)
 	if err != nil {
-		writeStoreError(w, err)
+		writeStoreError(w, s.Book.Explain(ctx, err))
 		return
 	}
 	if r.URL.Query().Get("thumb") != "" {
 		thumb, err := s.Store.Thumbnail(ctx, file)
 		if err != nil {
-			writeStoreError(w, err)
+			writeStoreError(w, s.Book.Explain(ctx, err))
 			return
 		}
 		// The original's type, so the lightbox knows "PDF" before it
@@ -110,7 +113,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeStoreError(w, err)
+		writeStoreError(w, s.Book.Explain(ctx, err))
 		return
 	}
 	writeBytes(w, file.MIMEType, body)

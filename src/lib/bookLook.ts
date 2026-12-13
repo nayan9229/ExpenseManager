@@ -9,7 +9,7 @@
  */
 import type { BookAccent, ReadModel } from './api'
 import { FAMILY_BOOK, type BookId } from './book'
-import { booksOf } from './bookList'
+import { bookOf } from './bookList'
 import { bookTitle } from './bookSwitch'
 
 /** Family's olive, or another Book's accent. */
@@ -21,10 +21,10 @@ export type BookLook = { title: string | null; accent: Accent }
 /** Family's look: what every screen showed before Books. */
 export const FAMILY_LOOK: BookLook = { title: null, accent: 'olive' }
 
-/** How `book` looks, from the list of Books in `model`. A Book the list does not name is brass, the `Books` tab's default. */
+/** How `book` looks, from the list of Books in `model`. A Book the list does not name is mocha, the `Books` tab's default. */
 export function bookLook(model: Pick<ReadModel, 'books'>, book: BookId): BookLook {
   if (book === FAMILY_BOOK) return FAMILY_LOOK
-  return { title: bookTitle(model, book), accent: booksOf(model).find((b) => b.id === book)?.accent ?? 'brass' }
+  return { title: bookTitle(model, book), accent: bookOf(model, book)?.accent ?? 'mocha' }
 }
 
 /**

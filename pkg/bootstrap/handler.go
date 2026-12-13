@@ -8,6 +8,7 @@
 package bootstrap
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -130,12 +131,18 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 		googleerror.Write(w, err)
 		return
 	}
-	folder, err := s.Store.EnsureFolder(ctx, s.FolderID, ReceiptsFolderName)
+	// The Ledger first: a Ledger set up as the other kind of Book stops
+	// Bootstrap before anything, the Receipts folder included, is made.
+	ensured, err := s.Ledger.Ensure(ctx, s.Layout)
+	if errors.Is(err, ledger.ErrKindMismatch) {
+		s.Book.WriteKindMismatch(w)
+		return
+	}
 	if err != nil {
 		fail(err)
 		return
 	}
-	ensured, err := s.Ledger.Ensure(ctx, s.Layout)
+	folder, err := s.Store.EnsureFolder(ctx, s.FolderID, ReceiptsFolderName)
 	if err != nil {
 		fail(err)
 		return

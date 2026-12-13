@@ -39,6 +39,9 @@ type Service struct {
 	Store receiptstore.Store
 	// FolderID is the Book's Drive folder.
 	FolderID string
+	// Book is the Book the request was handed; its Google failures are
+	// explained by it (deps.Book.Explain).
+	Book deps.Book
 }
 
 // Request is the POST body.
@@ -91,7 +94,7 @@ func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	Service{Store: book.Store, FolderID: book.FolderID}.serve(w, r)
+	Service{Store: book.Store, FolderID: book.FolderID, Book: book}.serve(w, r)
 }
 
 func (s Service) serve(w http.ResponseWriter, r *http.Request) {
@@ -127,14 +130,14 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	month, err := receiptstore.EnsureMonthFolder(ctx, s.Store, s.FolderID, date)
 	if err != nil {
-		googleerror.Write(w, err)
+		googleerror.Write(w, s.Book.Explain(ctx, err))
 		return
 	}
 	uri, err := s.Store.OpenUpload(ctx, receiptstore.Upload{
 		FolderID: month.ID, Name: req.Name, MIMEType: req.MIMEType, Size: req.Size, Origin: origin(r),
 	})
 	if err != nil {
-		googleerror.Write(w, err)
+		googleerror.Write(w, s.Book.Explain(ctx, err))
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")

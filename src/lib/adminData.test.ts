@@ -119,7 +119,7 @@ describe('loadPendingReimbursements', () => {
       throw new Error(`unexpected ${init.method} ${String(url)}`)
     }
     const queue = queueFor(fetchImpl)
-    await queue.remember(model([march]))
+    await queue.remember(model([march]), FAMILY_BOOK)
     // Marked done while offline: the edit waits in the Offline Queue.
     await queue.save({ kind: 'update', payload: { id: 'march', reimbursementStatus: 'done' } })
     online = true
@@ -141,7 +141,7 @@ describe('loadPendingReimbursements', () => {
       throw new TypeError('Failed to fetch')
     }
     const queue = queueFor(fetchImpl)
-    await queue.remember(model([pending, { ...march, id: 'settled', reimbursementStatus: 'done' }]))
+    await queue.remember(model([pending, { ...march, id: 'settled', reimbursementStatus: 'done' }]), FAMILY_BOOK)
 
     const result = await loadPendingReimbursements({ fetchImpl, queue })
 
@@ -151,7 +151,7 @@ describe('loadPendingReimbursements', () => {
   test('a definite refusal is passed on, not hidden behind the kept copy', async () => {
     const fetchImpl: typeof fetch = async () => Response.json({ code: 'NOT_PAIRED', message: 'no' }, { status: 401 })
     const queue = queueFor(fetchImpl)
-    await queue.remember(model([pending]))
+    await queue.remember(model([pending]), FAMILY_BOOK)
 
     await expect(loadPendingReimbursements({ fetchImpl, queue })).rejects.toMatchObject({ code: 'NOT_PAIRED' })
   })

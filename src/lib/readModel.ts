@@ -9,7 +9,9 @@
  *
  * Bootstrap (GLOSSARY) runs once per device and Book before the first
  * load; the flag lives in device memory so a reinstall runs it again,
- * which is harmless because Bootstrap is idempotent.
+ * which is harmless because Bootstrap is idempotent. Only an Admin
+ * triggers the Bootstrap of a Book other than Family (spec): anyone else's
+ * load only reads it.
  */
 import { QueryClient, useQuery } from '@tanstack/react-query'
 import {
@@ -19,9 +21,11 @@ import {
   type CreateExpenseInput,
   type Expense,
   type ReadModel,
+  type Role,
   type UpdateExpenseInput,
 } from './api'
-import { currentBook, useCurrentBook, type BookId } from './book'
+import { FAMILY_BOOK, currentBook, useCurrentBook, type BookId } from './book'
+import { BookCannotOpen } from './bookCannotOpen'
 import { appDb, type QueueItem, type QueuedReceipt } from './db'
 import { forgetBootstrapped, isBootstrapped, markBootstrapped, type DeviceStore } from './device'
 import { isGoogleDisconnected } from './googleConnection'
@@ -94,22 +98,32 @@ type Deps = {
   /** The Book to load; the current Book when left out. */
   book?: BookId
   /**
-   * Whether a Book this device never Bootstrapped is Bootstrapped before the
-   * load (the default). False only reads it, and a read that succeeds marks
-   * it as set up, so later loads do not Bootstrap it either: a Member who is
-   * not the Admin never makes a Book's Ledger (ticket 07).
+   * The Role of the Member the load is for. Only `admin` Bootstraps a Book
+   * other than Family; left out, the Member is not taken for the Admin.
    */
-  bootstrap?: boolean
+  role?: Role | null
 }
 
 /**
- * Runs Bootstrap of `book` if this device never has, then loads the Book's
- * read model, keeps it on the device, and returns it with the Book's part
- * of the Offline Queue laid over it. A successful load proves the network
- * works, so Sync is started too.
+ * Whether a load of `book` for a Member with `role` may Bootstrap it: Family
+ * for anyone, as before Books; any other Book for the Admin only.
  */
-export async function loadReadModel({ fetchImpl = fetch, store, queue = appQueue(), book = currentBook(), bootstrap = true }: Deps = {}): Promise<ReadModel> {
+const mayBootstrap = (book: BookId, role: Role | null | undefined) => book === FAMILY_BOOK || role === 'admin'
+
+/**
+ * Runs Bootstrap of `book` if this device never has and the Member may
+ * (mayBootstrap), then loads the Book's read model, keeps it on the device,
+ * and returns it with the Book's part of the Offline Queue laid over it. A
+ * successful load proves the network works, so Sync is started too.
+ *
+ * A Member who may not Bootstrap only reads the Book; a read that succeeds
+ * marks it as set up, so later loads do not Bootstrap it either. When that
+ * read finds no Ledger, it rejects with a BookCannotOpen `ask-admin` ("Ask
+ * the Admin to open <Book> once."): the Member never makes a Book's Ledger.
+ */
+export async function loadReadModel({ fetchImpl = fetch, store, queue = appQueue(), book = currentBook(), role }: Deps = {}): Promise<ReadModel> {
   const setUp = isBootstrapped(store, book)
+  const bootstrap = mayBootstrap(book, role)
   if (!setUp && bootstrap) {
     await runBootstrap(fetchImpl, book)
     markBootstrapped(store, book)
@@ -121,8 +135,10 @@ export async function loadReadModel({ fetchImpl = fetch, store, queue = appQueue
   } catch (err) {
     if (err instanceof ApiError && err.code === 'LEDGER_NOT_FOUND') {
       // The Ledger went missing after this device bootstrapped (deleted by
-      // hand, or the folder changed): Bootstrap again on the next load.
+      // hand, or the folder changed): Bootstrap again on the next load, if
+      // the Member may; anyone else is told to ask the Admin.
       forgetBootstrapped(store, book)
+      if (!bootstrap) throw new BookCannotOpen('ask-admin', book, 'this Book', { cause: err })
     }
     throw err
   }
@@ -164,10 +180,28 @@ export async function showQueue(client: QueryClient = queryClient, queue: Offlin
   if (model) client.setQueryData(key, model, { updatedAt: client.getQueryState(key)?.dataUpdatedAt ?? 0 })
 }
 
+let roleOnScreen: Role | null = null
+
+/**
+ * Sets the Role of the Member on screen (null on the Member picker): the
+ * Role every load of the shared read model is made for, so a refetch
+ * Bootstraps a Book other than Family only while the Admin is on screen.
+ */
+export function setRoleOnScreen(role: Role | null): void {
+  roleOnScreen = role
+}
+
+/**
+ * The shared read model query of `book`: its key, and a load for the Member
+ * on screen at the moment it runs.
+ */
+export function readModelQuery(book: BookId, deps: Omit<Deps, 'book' | 'role'> = {}) {
+  return { queryKey: readModelKey(book), queryFn: () => loadReadModel({ ...deps, book, role: roleOnScreen }) }
+}
+
 /** The current Book's read model query, shared by every screen. */
 export function useReadModel() {
-  const book = useCurrentBook()
-  return useQuery({ queryKey: readModelKey(book), queryFn: () => loadReadModel({ book }) })
+  return useQuery(readModelQuery(useCurrentBook()))
 }
 
 /** The Offline Queue as the screens see it (filled by `showQueue`, never fetched). */

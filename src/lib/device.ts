@@ -176,13 +176,18 @@ export function isBootstrapped(store: DeviceStore | null = defaultStore(), book:
   return read(store, bootstrappedKey(book)) === '1'
 }
 
-export function markBootstrapped(store: DeviceStore | null = defaultStore(), book: BookId = currentBook()): void {
-  write(store, bootstrappedKey(book), '1')
+/**
+ * Records that Bootstrap of `book` ran from this device. A writer of
+ * per-Book data always names the Book; `store` undefined is the device
+ * settings, null is no memory at all.
+ */
+export function markBootstrapped(store: DeviceStore | null | undefined, book: BookId): void {
+  write(store === undefined ? defaultStore() : store, bootstrappedKey(book), '1')
 }
 
 /** Forces Bootstrap of `book` to run again next load (e.g. after LEDGER_NOT_FOUND). */
-export function forgetBootstrapped(store: DeviceStore | null = defaultStore(), book: BookId = currentBook()): void {
-  write(store, bootstrappedKey(book), null)
+export function forgetBootstrapped(store: DeviceStore | null | undefined, book: BookId): void {
+  write(store === undefined ? defaultStore() : store, bootstrappedKey(book), null)
 }
 
 /** The last Book `memberId` used on this device, or null when they have no history here. */

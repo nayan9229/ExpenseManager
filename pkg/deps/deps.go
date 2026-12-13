@@ -7,7 +7,8 @@
 //
 // It is also the one place that knows which Drive folder a request works
 // in: a function is handed its Ledger, Receipt Store and folder by
-// Books.For, and never reads the folder or the sheet override itself.
+// Books.For, and never reads the folder or the `GOOGLE_SHEET_ID` override
+// itself.
 package deps
 
 import (

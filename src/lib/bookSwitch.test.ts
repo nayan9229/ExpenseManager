@@ -12,6 +12,7 @@ import { bookTitle, openBook, showsBookSwitch, switchableBooks } from './bookSwi
 import { ExpenseDb } from './db'
 import type { DeviceStore } from './device'
 import { OfflineQueue } from './offlineQueue'
+import { visibleCategories } from './quickExpense'
 import { readModelKey } from './readModel'
 
 const HOME_BUILD = '1HomeBuildFolder_x-9'
@@ -162,5 +163,18 @@ describe('opening a Book', () => {
 
     expect(currentBook()).toBe(FAMILY_BOOK)
     expect(client.getQueryData(readModelKey(HOME_BUILD))).toBeUndefined()
+  })
+})
+
+describe('one Role-visibility rule', () => {
+  test('a Book is open to exactly the Members who would see a Category with the same Roles', () => {
+    for (const roles of [['all'], ['admin', 'parent'], ['kid'], ['parent', 'all']]) {
+      const book: Book = { ...homeBuild, roles }
+      const category = { name: 'Steel', emoji: '🔩', colorHex: '#4A3728', monthlyBudgetLimit: 0, visibleToRoles: roles }
+      for (const role of ['admin', 'parent', 'kid'] as const) {
+        const opens = switchableBooks({ books: [book] }, role).some((b) => b.id === HOME_BUILD)
+        expect(opens, `${role} with ${roles.join(', ')}`).toBe(visibleCategories([category], role).length === 1)
+      }
+    }
   })
 })

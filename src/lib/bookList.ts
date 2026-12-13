@@ -12,12 +12,25 @@ export function booksOf(model: Pick<ReadModel, 'books'>): Book[] {
   return model.books ?? []
 }
 
+/** The listed Book whose id is `book`; undefined for Family and for a Book the list does not name. */
+export function bookOf(model: Pick<ReadModel, 'books'>, book: BookId): Book | undefined {
+  return booksOf(model).find((b) => b.id === book)
+}
+
+/** What a Book the list does not name (yet, or any more) is called on screen. */
+export const UNNAMED_BOOK = 'this Book'
+
+/** `book`'s name from the list, or UNNAMED_BOOK when the list does not name it. */
+export function bookName(model: Pick<ReadModel, 'books'>, book: BookId): string {
+  return bookOf(model, book)?.name ?? UNNAMED_BOOK
+}
+
 /**
  * Whether `book` is a Monthly or a Whole Book. Family is Monthly; so is a
  * Book the list no longer has, which keeps the shape Admin Mode always had.
  */
 export function bookKind(model: Pick<ReadModel, 'books'>, book: BookId): BookKind {
-  return booksOf(model).find((b) => b.id === book)?.kind === 'whole' ? 'whole' : 'monthly'
+  return bookOf(model, book)?.kind === 'whole' ? 'whole' : 'monthly'
 }
 
 const SKIP_REASONS: Record<BookSkipReason, string> = {

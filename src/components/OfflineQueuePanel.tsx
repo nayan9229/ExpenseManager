@@ -7,7 +7,7 @@ import type { QueueItem, QueueState } from '../lib/db'
 import { refusalMessage, retryChoice } from '../lib/offlineQueue'
 import { discardQueued, retryQueued } from '../lib/readModel'
 import { formatRupees } from '../lib/rupees'
-import { waitingView } from '../lib/waitingItems'
+import { waitingView, type Viewer } from '../lib/waitingItems'
 import { Button } from './Button'
 
 /** The badge copy (user stories 41, 42, 46). */
@@ -53,11 +53,25 @@ const changes = (n: number) => (n === 1 ? '1 change' : `${n} changes`)
  * items listed are those of `book`, the Book on screen (plus, in Family,
  * those of Books the Member cannot open), and a line names each other
  * Book that lists some. `openable` is the Books this Member can open, as
- * the switch lists them.
+ * the switch lists them; `member` is the Member on screen (an item of a
+ * Book they cannot open is shown only to the Member who logged it and to
+ * the Admin).
  */
-export function OfflineQueuePanel({ items, expenses, book, openable }: { items: QueueItem[]; expenses: Expense[]; book: BookId; openable: BookChoice[] }) {
+export function OfflineQueuePanel({
+  items,
+  expenses,
+  book,
+  openable,
+  member,
+}: {
+  items: QueueItem[]
+  expenses: Expense[]
+  book: BookId
+  openable: BookChoice[]
+  member: Viewer
+}) {
   const [busy, setBusy] = useState<number | null>(null)
-  const { pending, refused, elsewhere } = waitingView(items, book, openable.map((b) => b.id))
+  const { pending, refused, elsewhere } = waitingView(items, book, openable.map((b) => b.id), member)
   if (items.length === 0) return null
 
   async function act(seq: number, action: () => Promise<void>) {

@@ -153,11 +153,13 @@ func TestKindIsReadIgnoringCaseAndSpaces(t *testing.T) {
 	}
 }
 
-func TestAccentIsBrassUnlessItSaysMocha(t *testing.T) {
+// Mocha is the default: brass on Warm White is too faint to read (2.94:1),
+// so a Book is brass only when its row asks for it.
+func TestAccentIsMochaUnlessItSaysBrass(t *testing.T) {
 	cases := map[string]BookAccent{
-		"mocha": AccentMocha, "Mocha": AccentMocha, " MOCHA ": AccentMocha,
-		"brass": AccentBrass, "Brass": AccentBrass, "": AccentBrass, "  ": AccentBrass,
-		"olive": AccentBrass, "terracotta": AccentBrass, "sand": AccentBrass, "#6E7250": AccentBrass,
+		"brass": AccentBrass, "Brass": AccentBrass, " BRASS ": AccentBrass,
+		"mocha": AccentMocha, "Mocha": AccentMocha, "": AccentMocha, "  ": AccentMocha,
+		"olive": AccentMocha, "terracotta": AccentMocha, "sand": AccentMocha, "#6E7250": AccentMocha,
 	}
 	for cell, want := range cases {
 		books, _ := ParseBooks([][]string{{"Book", "whole", "folder-x", cell}}, familyFolder)

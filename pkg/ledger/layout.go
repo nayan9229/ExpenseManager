@@ -11,6 +11,10 @@ type Layout struct {
 	Tabs []Tab
 	// Headers is row 1 of each tab in Tabs. Columns may only be appended.
 	Headers map[Tab][]string
+	// Kind is the kind of Book the layout is for, which Ensure checks an
+	// existing Ledger against (mismatched). Blank for Family's, which is
+	// never checked.
+	Kind BookKind
 }
 
 // FamilyLayout is the Family Book's Ledger: every tab, the Household's
@@ -22,6 +26,7 @@ var FamilyLayout = Layout{Tabs: Tabs, Headers: Columns}
 var MonthlyLayout = Layout{
 	Tabs:    []Tab{Expenses, Categories, RecurringRules},
 	Headers: Columns,
+	Kind:    KindMonthly,
 }
 
 // WholeBudgetColumn heads the Budget column of a Whole Book's Categories:
@@ -37,6 +42,7 @@ var WholeLayout = Layout{
 		Expenses:   Columns[Expenses],
 		Categories: {"Category_Name", "Icon_Emoji", "Color_Hex", WholeBudgetColumn, "Visible_To_Roles"},
 	},
+	Kind: KindWhole,
 }
 
 // LayoutOf is the Ledger layout of a Book other than Family of kind.
@@ -61,6 +67,18 @@ func (l Layout) Has(tab Tab) bool {
 // ignoring surrounding spaces.
 func (l Layout) CheckHeader(tab Tab, row []string) HeaderState {
 	return checkHeader(l.Headers[tab], row)
+}
+
+// mismatched reports whether row 1 of a found Categories tab shows the
+// Ledger was set up as the other kind of Book than the layout's: a Book's
+// kind is fixed by its first Bootstrap. Family's layout has no kind and is
+// never mismatched.
+func (l Layout) mismatched(categoriesHeader []string) bool {
+	if l.Kind == "" {
+		return false
+	}
+	kind, ok := KindOfCategories(categoriesHeader)
+	return ok && kind != l.Kind
 }
 
 // MissingHeaders is what Ensure appends to a HeaderShort row 1 of tab.

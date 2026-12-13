@@ -509,7 +509,7 @@ in the Book it is in. After one open with signal, the Book opens offline too.
   **a different folder ID is a different Book**, with none of the first
   one's Expenses or Receipts. Never use the Family folder's ID.
 - **`Accent_Color`**: `brass` or `mocha`, the colour of the Book's name in
-  the header and of its main buttons. Blank or anything else means `brass`.
+  the header and of its main buttons. Blank or anything else means `mocha`.
   Olive stays Family's; terracotta still means only alerts and over Budget.
 - **`Visible_To_Roles`**: the Roles that may open the Book, separated by
   commas: `admin`, `parent`, `kid`. It reads like a Category's

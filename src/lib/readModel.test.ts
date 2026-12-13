@@ -152,7 +152,7 @@ describe('saveExpense', () => {
       return Response.json({ ...model, expenses: [stored, older] })
     }
     const queue = freshQueue(fetchImpl)
-    await queue.remember(cached)
+    await queue.remember(cached, FAMILY_BOOK)
     return { client, calls, queue }
   }
 

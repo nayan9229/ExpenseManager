@@ -157,9 +157,12 @@ function findCategory(tokens: Token[], categories: Category[], kind: BookKind): 
     const known = kind === 'monthly' ? CATEGORY_WORDS[normalName(c.name)] : undefined
     return { name: c.name, strong: [...nameWords(c.name), ...(known?.strong ?? [])], weak: known?.weak ?? [] }
   })
+  // In a Whole Book a word said in the singular also matches a name word in
+  // the plural ("brick" -> Bricks & Blocks); Family's matching is as before.
+  const match = kind === 'whole' ? (key: string, w: string) => matches(key, w) || matches(w, key) : matches
   for (const strength of ['strong', 'weak'] as const) {
     for (const t of tokens) {
-      const found = lists.find((l) => l[strength].some((w) => matches(t.key, w)))
+      const found = lists.find((l) => l[strength].some((w) => match(t.key, w)))
       if (found) return found.name
     }
   }

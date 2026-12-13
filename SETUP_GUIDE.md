@@ -222,7 +222,7 @@ Open the Family Ledger (**Open the Ledger** in Admin Mode, while Family is open)
 - **Book_Name:** the name shown in the app's header and switch.
 - **Kind:** `whole` for a **Whole Book** (one Budget per Category for the Book's whole life, like a home build) or `monthly` for a **Monthly Book** (monthly Budgets, like Family). **The kind is fixed the first time the Book is opened.**
 - **Drive_Folder_ID:** the folder ID from 9.2. A different folder ID is a different Book.
-- **Accent_Color:** `brass` or `mocha`. Blank or anything else means `brass`.
+- **Accent_Color:** `brass` or `mocha`. Blank or anything else means `mocha`.
 - **Visible_To_Roles:** which Roles may open the Book, separated by commas: `admin`, `parent`, `kid`. **A blank cell means all Roles, kids included.** That is why Home Build's row says `admin, parent`.
 
 ### 9.4 Open the Book once as the Admin

@@ -10,7 +10,7 @@
  */
 import { IDBKeyRange, indexedDB } from 'fake-indexeddb'
 import { afterEach, describe, expect, test } from 'vitest'
-import type { Book, CreateExpenseInput, Expense } from './api'
+import type { Book, CreateExpenseInput, Expense, Role } from './api'
 import { FAMILY_BOOK, setCurrentBook } from './book'
 import { ExpenseDb } from './db'
 import { OfflineQueue, refusalMessage, retryChoice } from './offlineQueue'
@@ -316,11 +316,13 @@ describe('how waiting items are counted and listed', () => {
   /** Books this Member can open: Family and Home Build, as the switch lists them. */
   const OPENABLE = [FAMILY_BOOK, HOME_BUILD]
   const ids = (items: QueueItem[]) => items.map((i) => i.expenseId)
+  /** The Member on screen: Ramesh, a parent, who logged every item made by `item`. */
+  const RAMESH = { memberId: 'ramesh', role: 'parent' as const }
 
   test('Family alone: every waiting change counted, every refused one listed, as before Books', () => {
     const items = [item('f1', FAMILY_BOOK), item('f2', FAMILY_BOOK, 'needs-attention'), item('f3', FAMILY_BOOK)]
 
-    const view = waitingView(items, FAMILY_BOOK, [FAMILY_BOOK])
+    const view = waitingView(items, FAMILY_BOOK, [FAMILY_BOOK], RAMESH)
 
     expect(view.pending).toBe(2)
     expect(ids(view.refused)).toEqual(['f2'])
@@ -330,15 +332,15 @@ describe('how waiting items are counted and listed', () => {
   test('the waiting count covers every Book, whichever Book is open', () => {
     const items = [item('f1', FAMILY_BOOK), item('h1', HOME_BUILD), item('h2', HOME_BUILD), item('s1', SHOP)]
 
-    expect(waitingView(items, FAMILY_BOOK, OPENABLE).pending).toBe(4)
-    expect(waitingView(items, HOME_BUILD, OPENABLE).pending).toBe(4)
+    expect(waitingView(items, FAMILY_BOOK, OPENABLE, RAMESH).pending).toBe(4)
+    expect(waitingView(items, HOME_BUILD, OPENABLE, RAMESH).pending).toBe(4)
   })
 
   test('the list inside a Book holds that Book’s items only; the others are counted by the Book that lists them', () => {
     const items = [item('f1', FAMILY_BOOK, 'needs-attention'), item('h1', HOME_BUILD, 'needs-attention'), item('h2', HOME_BUILD, 'needs-attention')]
 
-    const inHomeBuild = waitingView(items, HOME_BUILD, OPENABLE)
-    const inFamily = waitingView(items, FAMILY_BOOK, OPENABLE)
+    const inHomeBuild = waitingView(items, HOME_BUILD, OPENABLE, RAMESH)
+    const inFamily = waitingView(items, FAMILY_BOOK, OPENABLE, RAMESH)
 
     expect(ids(inHomeBuild.refused)).toEqual(['h1', 'h2'])
     expect(inHomeBuild.elsewhere).toEqual([{ book: FAMILY_BOOK, count: 1 }])
@@ -350,23 +352,61 @@ describe('how waiting items are counted and listed', () => {
     const items = [item('s1', SHOP, 'needs-attention'), item('h1', HOME_BUILD, 'needs-attention'), item('f1', FAMILY_BOOK, 'needs-attention')]
 
     // Shop is not among the Books this Member can open.
-    expect(ids(waitingView(items, FAMILY_BOOK, OPENABLE).refused)).toEqual(['s1', 'f1'])
-    expect(waitingView(items, HOME_BUILD, OPENABLE).elsewhere).toEqual([{ book: FAMILY_BOOK, count: 2 }])
+    expect(ids(waitingView(items, FAMILY_BOOK, OPENABLE, RAMESH).refused)).toEqual(['s1', 'f1'])
+    expect(waitingView(items, HOME_BUILD, OPENABLE, RAMESH).elsewhere).toEqual([{ book: FAMILY_BOOK, count: 2 }])
     // A Member who can open Family only sees every refused item there.
-    expect(ids(waitingView(items, FAMILY_BOOK, [FAMILY_BOOK]).refused)).toEqual(['s1', 'h1', 'f1'])
+    expect(ids(waitingView(items, FAMILY_BOOK, [FAMILY_BOOK], RAMESH).refused)).toEqual(['s1', 'h1', 'f1'])
     // Family is always somewhere to look, even if the caller leaves it out.
-    expect(ids(waitingView(items, FAMILY_BOOK, [HOME_BUILD]).refused)).toEqual(['s1', 'f1'])
+    expect(ids(waitingView(items, FAMILY_BOOK, [HOME_BUILD], RAMESH).refused)).toEqual(['s1', 'f1'])
   })
 
-  test('with the Books the switch offers a Member’s Role: a kid’s Home Build item is listed in Family', () => {
+  describe('an item whose Book the Member on screen cannot open', () => {
+    // Home Build is for the Admin and parents; Garden left the Books tab, so
+    // nobody can open it. Ramesh (a parent) logged both refused items.
     const books: Book[] = [{ id: HOME_BUILD, name: 'Home Build', kind: 'whole', accent: 'brass', roles: ['admin', 'parent'] }]
-    const items = [item('h1', HOME_BUILD, 'needs-attention')]
-    const forKid = switchableBooks({ books }, 'kid').map((b) => b.id)
-    const forParent = switchableBooks({ books }, 'parent').map((b) => b.id)
+    const GARDEN = '1GardenFolder_z-3'
+    const items = [item('h1', HOME_BUILD, 'needs-attention'), item('g1', GARDEN, 'needs-attention'), item('g2', GARDEN)]
+    const viewOf = (memberId: string, role: Role) => waitingView(items, FAMILY_BOOK, switchableBooks({ books }, role).map((b) => b.id), { memberId, role })
 
-    expect(ids(waitingView(items, FAMILY_BOOK, forKid).refused)).toEqual(['h1'])
-    expect(ids(waitingView(items, FAMILY_BOOK, forParent).refused)).toEqual([])
-    expect(waitingView(items, FAMILY_BOOK, forParent).elsewhere).toEqual([{ book: HOME_BUILD, count: 1 }])
+    test('is never shown to a kid: not listed, not counted as needing attention, and nothing of it named', () => {
+      const view = viewOf('kid1', 'kid')
+
+      expect(ids(view.refused)).toEqual([])
+      expect(view.elsewhere).toEqual([])
+      // The plain count of changes waiting for signal still includes it.
+      expect(view.pending).toBe(1)
+    })
+
+    test('is listed in Family to the Member who logged it', () => {
+      const view = viewOf('ramesh', 'parent')
+
+      expect(ids(view.refused)).toEqual(['g1'])
+      expect(view.elsewhere).toEqual([{ book: HOME_BUILD, count: 1 }])
+    })
+
+    test('is not shown to another parent, who still sees what is in a Book they can open', () => {
+      const view = viewOf('priya', 'parent')
+
+      expect(ids(view.refused)).toEqual([])
+      expect(view.elsewhere).toEqual([{ book: HOME_BUILD, count: 1 }])
+    })
+
+    test('is listed in Family to the Admin', () => {
+      const view = viewOf('admin', 'admin')
+
+      expect(ids(view.refused)).toEqual(['g1'])
+      expect(view.elsewhere).toEqual([{ book: HOME_BUILD, count: 1 }])
+    })
+
+    test('an edit or delete, which names nobody as having logged it, is shown to the Admin only', () => {
+      const edit: QueueItem = { ...item('g3', GARDEN, 'needs-attention'), kind: 'update', payload: { id: 'g3', amount: 500 } }
+      const removal: QueueItem = { ...item('g4', GARDEN, 'needs-attention'), kind: 'delete', payload: { id: 'g4' } }
+      const queue = [edit, removal]
+      const forMember = (memberId: string, role: Role) => waitingView(queue, FAMILY_BOOK, switchableBooks({ books }, role).map((b) => b.id), { memberId, role })
+
+      expect(ids(forMember('ramesh', 'parent').refused)).toEqual([])
+      expect(ids(forMember('admin', 'admin').refused)).toEqual(['g3', 'g4'])
+    })
   })
 })
 

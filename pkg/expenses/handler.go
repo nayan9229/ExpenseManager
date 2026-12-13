@@ -94,7 +94,8 @@ type Book struct {
 
 // SkippedBookRow is a Books row that is not a Book, for the Admin to fix.
 type SkippedBookRow struct {
-	// Row is the row number as the sheet shows it (the header is row 1).
+	// Row is the row number as the Family Ledger's Books tab shows it (the
+	// header is row 1).
 	Row    int                   `json:"row"`
 	Reason ledger.BookSkipReason `json:"reason"`
 }
@@ -236,50 +237,45 @@ func (s Service) read(w http.ResponseWriter, r *http.Request) {
 	httpjson.Write(w, http.StatusOK, model)
 }
 
-// snapshot reads what the read model is made of. Family's is one read of
-// its Ledger, as before Books. Any other Book's money (Expenses,
-// Categories, and Recurring Rules for a Monthly Book) comes from its own
-// Ledger, with its link; the Household's Members and list of Books come
-// from the Family Ledger, in one more read.
+// snapshot reads what the read model is made of: the Book's Expenses and
+// Categories (and Recurring Rules for a Monthly Book), and the Household's
+// Members and list of Books.
 func (s Service) snapshot(r *http.Request) (ledger.Snapshot, error) {
-	if s.Book.IsFamily() {
-		return s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Members, ledger.Categories, ledger.RecurringRules, ledger.Books)
-	}
-	tabs := []ledger.Tab{ledger.Expenses, ledger.Categories}
+	own := []ledger.Tab{ledger.Expenses, ledger.Categories}
 	if s.Book.Layout().Has(ledger.RecurringRules) {
-		tabs = append(tabs, ledger.RecurringRules)
+		own = append(own, ledger.RecurringRules)
 	}
-	snap, err := s.Ledger.Read(r.Context(), tabs...)
-	if err != nil {
-		return ledger.Snapshot{}, s.Book.Explain(r.Context(), err)
-	}
-	household, err := s.Book.FamilyLedger.Read(r.Context(), ledger.Members, ledger.Books)
-	if err != nil {
-		return ledger.Snapshot{}, err
-	}
-	snap.Rows[ledger.Members] = household.Rows[ledger.Members]
-	snap.Rows[ledger.Books] = household.Rows[ledger.Books]
-	return snap, nil
+	return s.readBook(r, own, ledger.Members, ledger.Books)
 }
 
 // writeSnapshot reads what a create or an edit is checked against: the
-// Book's Expenses and Categories, and the Household's Members. Family's is
-// one read of its Ledger, as before Books. Any other Book's Members come
-// from the Family Ledger, in one more read after its own; its Ledger has
-// no Members tab.
+// Book's Expenses and Categories, and the Household's Members.
 func (s Service) writeSnapshot(r *http.Request) (ledger.Snapshot, error) {
+	return s.readBook(r, []ledger.Tab{ledger.Expenses, ledger.Categories}, ledger.Members)
+}
+
+// readBook reads the tabs own from the Book's Ledger and the tabs household
+// from the Family Ledger. Family's is one read of its Ledger, as before
+// Books. Any other Book's own tabs come from its own Ledger, then the
+// Household's from the Family Ledger in one more read; its Ledger has no
+// Members or Books tab. A failure of the Book's own Ledger is explained
+// (deps.Book.Explain), so a Book whose folder cannot be reached says so on
+// every path; a failure of the Family Ledger is reported as it is.
+func (s Service) readBook(r *http.Request, own []ledger.Tab, household ...ledger.Tab) (ledger.Snapshot, error) {
 	if s.Book.IsFamily() {
-		return s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Members, ledger.Categories)
+		return s.Ledger.Read(r.Context(), append(append([]ledger.Tab(nil), own...), household...)...)
 	}
-	snap, err := s.Ledger.Read(r.Context(), ledger.Expenses, ledger.Categories)
+	snap, err := s.Ledger.Read(r.Context(), own...)
+	if err != nil {
+		return ledger.Snapshot{}, s.Book.Explain(r.Context(), err)
+	}
+	family, err := s.Book.FamilyLedger.Read(r.Context(), household...)
 	if err != nil {
 		return ledger.Snapshot{}, err
 	}
-	household, err := s.Book.FamilyLedger.Read(r.Context(), ledger.Members)
-	if err != nil {
-		return ledger.Snapshot{}, err
+	for _, tab := range household {
+		snap.Rows[tab] = family.Rows[tab]
 	}
-	snap.Rows[ledger.Members] = household.Rows[ledger.Members]
 	return snap, nil
 }
 

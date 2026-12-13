@@ -115,6 +115,15 @@ export async function getPairToken(fetchImpl: typeof fetch = fetch): Promise<Pai
 /** A Member's permission tier (GLOSSARY: Role). */
 export type Role = 'admin' | 'parent' | 'kid'
 
+/**
+ * The one Role-visibility rule, for a Category's `visibleToRoles` and a
+ * Book's `roles` alike: a Member with `role` may see it when the list says
+ * `all` or names that Role. (The server reads a blank cell as `all`.)
+ */
+export function visibleTo(roles: readonly string[], role: Role): boolean {
+  return roles.includes('all') || roles.includes(role)
+}
+
 /** Every Payment Method, in the order the form shows them. */
 export const PAYMENT_METHODS = ['UPI', 'Cash', 'Card', 'Bank Transfer'] as const
 
@@ -256,7 +265,7 @@ export type Book = {
 /** Why a row of the `Books` tab is not a Book. */
 export type BookSkipReason = 'NO_NAME' | 'NO_FOLDER_ID' | 'UNKNOWN_KIND' | 'DUPLICATE_FOLDER' | 'FAMILY_FOLDER'
 
-/** A row of the `Books` tab the Admin has to fix; `row` is the row number the sheet shows. */
+/** A row of the `Books` tab the Admin has to fix; `row` is the row number the Family Ledger's `Books` tab shows. */
 export type SkippedBookRow = { row: number; reason: BookSkipReason }
 
 /** What the `expenses` GET returns: everything a device needs to start. */

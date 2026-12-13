@@ -92,6 +92,10 @@ func (s Service) update(w http.ResponseWriter, r *http.Request) {
 		writeLedgerError(w, err)
 		return
 	}
+	if s.Book.KindMismatched(snap) {
+		s.Book.WriteKindMismatch(w)
+		return
+	}
 	stored, index, ok := ledger.FindExpense(snap.Rows[ledger.Expenses], req.ID)
 	if !ok || stored.Status == ledger.StatusDeleted {
 		writeExpenseNotFound(w)
@@ -103,7 +107,7 @@ func (s Service) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Ledger.Update(r.Context(), ledger.Expenses, index, expense.Row()); err != nil {
-		writeLedgerError(w, err)
+		s.writeBookError(w, r, err)
 		return
 	}
 	httpjson.Write(w, http.StatusOK, viewOf(expense))
