@@ -7,8 +7,9 @@
  */
 import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { useState } from 'react'
-import { isActive, type Expense } from './api'
+import { isActive, type BookKind, type Expense, type ReadModel } from './api'
 import type { BookId } from './book'
+import { bookKind } from './bookList'
 import { normalisePayee, payeeKey } from './payee'
 import { byNewest } from './quickExpense'
 import { allReadModelsKey } from './readModel'
@@ -80,13 +81,28 @@ export function payeesHeldFor(client: QueryClient, book: BookId): string[] {
   return heldPayees(client.getQueriesData({ queryKey: allReadModelsKey }), book)
 }
 
+/** What a form screen (Quick Expense, Scan, Edit) of a Book needs to show its Payee field. */
+export type PayeeForm = {
+  /** The Book's kind. */
+  kind: BookKind
+  /** Whether the form shows the Payee field: only in a Whole Book. */
+  payeeField: boolean
+  /** The Payees already used in the Book, to suggest as one is typed; none when there is no field. */
+  payees: string[]
+}
+
 /**
- * The Payees to suggest on a form screen of `book`, read once as the
- * screen opens; none when the form shows no Payee field (`wanted` false).
+ * The Payee wiring of a form screen of `book`, the Book the screen opened
+ * in: its kind and whether the field shows, from `model`, and the Payees
+ * the phone already holds for it. All are read once, as the screen opens.
  */
-export function useHeldPayees(book: BookId, wanted: boolean): string[] {
+export function usePayeeForm(model: Pick<ReadModel, 'books'>, book: BookId): PayeeForm {
   const client = useQueryClient()
-  const [held] = useState(() => (wanted ? payeesHeldFor(client, book) : []))
-  return held
+  const [form] = useState((): PayeeForm => {
+    const kind = bookKind(model, book)
+    const payeeField = kind === 'whole'
+    return { kind, payeeField, payees: payeeField ? payeesHeldFor(client, book) : [] }
+  })
+  return form
 }
 

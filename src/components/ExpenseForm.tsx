@@ -69,7 +69,7 @@ export type ExpenseFormProps = {
   payeeField?: boolean
   /**
    * The Payees already used in the Book, most recently used first
-   * (`useHeldPayees`): the ones matching what is typed are offered under
+   * (`usePayeeForm`): the ones matching what is typed are offered under
    * the Payee field.
    */
   payees?: readonly string[]

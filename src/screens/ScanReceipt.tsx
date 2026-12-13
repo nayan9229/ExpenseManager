@@ -8,12 +8,11 @@ import { RECEIPT_WAITS_FOR_RECONNECT, isGoogleDisconnected } from '../lib/google
 import { dayLabel, istToday } from '../lib/istDate'
 import { ocrFailureNotice, prefillFromOcr, readReceipt, type Highlight } from '../lib/ocr'
 import { newDraft, newExpenseId, toCreateInput, visibleCategories, type ExpenseDraft } from '../lib/quickExpense'
-import { useHeldPayees } from '../lib/payeeSuggestions'
+import { usePayeeForm } from '../lib/payeeSuggestions'
 import { saveExpense } from '../lib/readModel'
 import { MAX_BYTES, NOT_A_RECEIPT, ReceiptRejected, receiptKind } from '../lib/receiptFile'
 import { readyReceipt, sendReceipt, type AttachedReceipt, type ReadyReceipt } from '../lib/receiptPipeline'
 import { currentBook } from '../lib/book'
-import { bookKind } from '../lib/bookList'
 import type { QueuedReceipt } from '../lib/db'
 import { browserIsOffline, isTransient } from '../lib/offlineQueue'
 import { formatRupees } from '../lib/rupees'
@@ -143,10 +142,9 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
   // The Book the screen opened in: the upload, OCR and the save all act on
   // it, even if another Book is opened while they run.
   const [book] = useState(currentBook)
-  // Its kind decides where OCR's merchant goes: the Payee in a Whole Book, the note in a Monthly Book.
-  const [kind] = useState(() => bookKind(model, book))
-  // The Payees already used in the Book, read once from what the phone holds.
-  const payees = useHeldPayees(book, kind === 'whole')
+  // Its kind decides where OCR's merchant goes: the Payee in a Whole Book
+  // (shown, with the Payees already used in it), the note in a Monthly Book.
+  const { kind, payeeField, payees } = usePayeeForm(model, book)
   // The form owns its draft; OCR remounts it (new key) with a new start.
   const [form, setForm] = useState<{ key: number; initial: ExpenseDraft; highlight?: Highlight }>(() => ({ key: 0, initial }))
   const [stage, setStage] = useState<Stage>({ kind: 'preparing' })
@@ -304,7 +302,7 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
       onSubmit={(draft) => void submit(draft)}
       onCancel={onCancel}
       receiptNumberField
-      payeeField={kind === 'whole'}
+      payeeField={payeeField}
       payees={payees}
     >
       <section ref={panel} aria-label="Receipt" aria-live="polite" className="flex scroll-mt-4 flex-col gap-4 rounded-3xl border-4 border-sand bg-warm-white p-5">
