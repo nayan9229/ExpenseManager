@@ -4,7 +4,8 @@ import { Button } from './components/Button'
 import type { VoiceResult } from './components/VoiceEntry'
 import { ApiError, getSessionState, type Expense } from './lib/api'
 import { setBusy } from './lib/appUpdate'
-import { currentBook } from './lib/book'
+import { currentBook, useCurrentBook } from './lib/book'
+import { leaveRefusedBook } from './lib/bookCannotOpen'
 import { forgetMember, rememberMember, rememberedMemberId } from './lib/device'
 import { takePairToken } from './lib/installPrompt'
 import { backgroundTimer, memberAfterAdmin, startingMember } from './lib/adminLock'
@@ -164,6 +165,13 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
   useEffect(() => {
     if (unpaired) onUnpaired()
   }, [unpaired, onUnpaired])
+  // The open Book refused on a read (no longer in the list, its kind
+  // changed, its folder out of reach): back to Family, saying why.
+  const book = useCurrentBook()
+  const listed = model.data
+  useEffect(() => {
+    if (model.error) void leaveRefusedBook(model.error, { book, books: listed })
+  }, [model.error, book, listed])
   // Each view starts at the top, like a new page.
   useEffect(() => {
     window.scrollTo(0, 0)

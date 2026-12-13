@@ -126,7 +126,7 @@ export function AdminMode(props: Props) {
       <header className="flex flex-col gap-2">
         <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">{title ? `Admin Mode · ${title}` : 'Admin Mode'}</p>
         <h1 className="text-3xl font-bold leading-tight">Hello, {member.name}.</h1>
-        <BookSwitch model={model} />
+        <BookSwitch model={model} member={member} />
       </header>
 
       {/* A change refused after Save already let the Admin go (a late 409) waits here. */}

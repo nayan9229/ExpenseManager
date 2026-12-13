@@ -80,7 +80,7 @@ export function SimpleMode({
       <header className="flex flex-col gap-2">
         <p className="text-base font-semibold uppercase tracking-wide text-olive-sage">{title ?? 'Family Expenses'}</p>
         <h1 className="text-3xl font-bold leading-tight">Hello, {member.name}.</h1>
-        <BookSwitch model={bookList} />
+        <BookSwitch model={bookList} member={member} />
       </header>
 
       {/* One calm line and no button: only the Admin can Reconnect, from Admin Mode. */}

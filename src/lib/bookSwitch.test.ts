@@ -105,7 +105,7 @@ describe('opening a Book', () => {
     const shownAtTheSwitch: unknown[] = []
     const stop = onCurrentBookChange(() => shownAtTheSwitch.push(client.getQueryData(readModelKey(currentBook()))))
 
-    await openBook(HOME_BUILD, { client, queue, fetchImpl: server.fetchImpl, store: memoryStore() })
+    await openBook(HOME_BUILD, { client, queue, fetchImpl: server.fetchImpl, store: memoryStore(), role: 'admin' })
     stop()
 
     expect(server.calls).toEqual([`POST /api/bootstrap?book=${HOME_BUILD}`, `GET /api/expenses?book=${HOME_BUILD}`])
