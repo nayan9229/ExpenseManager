@@ -1,5 +1,7 @@
 package ledger
 
+import "strings"
+
 // Layout is the tabs a Ledger holds and the header row of each. Every
 // Book's Ledger has the same Expenses tab; what else it holds depends on
 // whether it is Family's and on its kind (spec "A Book's Ledger and
@@ -64,4 +66,27 @@ func (l Layout) CheckHeader(tab Tab, row []string) HeaderState {
 // MissingHeaders is what Ensure appends to a HeaderShort row 1 of tab.
 func (l Layout) MissingHeaders(tab Tab, row []string) []string {
 	return missingHeaders(l.Headers[tab], row)
+}
+
+// monthlyBudgetColumn heads the Budget column of a Monthly Book's
+// Categories, Family's included.
+const monthlyBudgetColumn = "Monthly_Budget_Limit"
+
+// KindOfCategories is the kind of Book a Categories tab headed row was set
+// up for, read from its Budget column (the 4th): Monthly_Budget_Limit is a
+// Monthly Book's, Budget_Limit a Whole Book's (spaces and case ignored).
+// ok is false when the column names neither, which says nothing about the
+// kind.
+func KindOfCategories(row []string) (kind BookKind, ok bool) {
+	at := columnIndex(Categories, monthlyBudgetColumn)
+	if len(row) <= at {
+		return "", false
+	}
+	switch header := strings.TrimSpace(row[at]); {
+	case strings.EqualFold(header, monthlyBudgetColumn):
+		return KindMonthly, true
+	case strings.EqualFold(header, WholeBudgetColumn):
+		return KindWhole, true
+	}
+	return "", false
 }

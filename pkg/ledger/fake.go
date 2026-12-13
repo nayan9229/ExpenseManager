@@ -117,7 +117,7 @@ func (f *Fake) Read(_ context.Context, tabs ...Tab) (Snapshot, error) {
 	if !f.Exists {
 		return Snapshot{}, ErrNotFound
 	}
-	snap := Snapshot{URL: URLFor(f.id()), Rows: map[Tab][][]string{}}
+	snap := Snapshot{URL: URLFor(f.id()), Rows: map[Tab][][]string{}, Headers: map[Tab][]string{}}
 	for _, tab := range tabs {
 		t, ok := f.tabs[tab]
 		if !ok && addedLater[tab] {
@@ -127,6 +127,7 @@ func (f *Fake) Read(_ context.Context, tabs ...Tab) (Snapshot, error) {
 		if !ok {
 			return Snapshot{}, fmt.Errorf("%w: tab %s", ErrNotFound, tab)
 		}
+		snap.Headers[tab] = append([]string{}, t.Header...)
 		rows := make([][]string, len(t.Rows))
 		for i, row := range t.Rows {
 			rows[i] = padRow(append([]string(nil), row...), len(Columns[tab]))

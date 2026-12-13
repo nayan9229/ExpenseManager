@@ -92,7 +92,7 @@ export async function enterBook(memberId: string | null, book: BookId, deps: Ope
  */
 export async function openFor(member: Member | null, model: Pick<ReadModel, 'books'>, deps: OpenDeps = {}): Promise<void> {
   const book = resolveBook(model, member, (memberId) => rememberedLastBook(memberId, deps.store))
-  await enterBook(member?.memberId ?? null, book, deps)
+  await enterBook(member?.memberId ?? null, book, { ...deps, role: deps.role ?? member?.role })
 }
 
 /**

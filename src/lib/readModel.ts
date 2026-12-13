@@ -32,10 +32,12 @@ import { byNewest } from './quickExpense'
  * Whether a failed load is tried again: when the network dropped or Google
  * hiccupped, twice at most. Never for a definite answer such as NOT_PAIRED
  * or SERVER_MISCONFIGURED, nor for a dead Google Connection, which stays
- * dead until the Admin Reconnects.
+ * dead until the Admin Reconnects, nor for a Book whose folder Google said
+ * cannot be reached, which stays so until the Admin fixes it.
  */
 export function retriesLoad(failureCount: number, error: unknown): boolean {
   if (isGoogleDisconnected(error)) return false
+  if (error instanceof ApiError && error.code === 'BOOK_UNREACHABLE') return false
   return failureCount < 2 && (!(error instanceof ApiError) || error.status >= 502)
 }
 
@@ -91,6 +93,13 @@ type Deps = {
   queue?: OfflineQueue | null
   /** The Book to load; the current Book when left out. */
   book?: BookId
+  /**
+   * Whether a Book this device never Bootstrapped is Bootstrapped before the
+   * load (the default). False only reads it, and a read that succeeds marks
+   * it as set up, so later loads do not Bootstrap it either: a Member who is
+   * not the Admin never makes a Book's Ledger (ticket 07).
+   */
+  bootstrap?: boolean
 }
 
 /**
@@ -99,14 +108,16 @@ type Deps = {
  * of the Offline Queue laid over it. A successful load proves the network
  * works, so Sync is started too.
  */
-export async function loadReadModel({ fetchImpl = fetch, store, queue = appQueue(), book = currentBook() }: Deps = {}): Promise<ReadModel> {
-  if (!isBootstrapped(store, book)) {
+export async function loadReadModel({ fetchImpl = fetch, store, queue = appQueue(), book = currentBook(), bootstrap = true }: Deps = {}): Promise<ReadModel> {
+  const setUp = isBootstrapped(store, book)
+  if (!setUp && bootstrap) {
     await runBootstrap(fetchImpl, book)
     markBootstrapped(store, book)
   }
   let model: ReadModel
   try {
     model = await getReadModel(fetchImpl, {}, book)
+    if (!setUp && !bootstrap) markBootstrapped(store, book)
   } catch (err) {
     if (err instanceof ApiError && err.code === 'LEDGER_NOT_FOUND') {
       // The Ledger went missing after this device bootstrapped (deleted by

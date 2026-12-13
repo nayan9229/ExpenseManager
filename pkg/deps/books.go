@@ -33,6 +33,9 @@ type Book struct {
 	// FamilyFolderID is the Family Book's Drive folder, which no Books row
 	// may name (ledger.ParseBooks).
 	FamilyFolderID string
+	// checkFolder asks Google whether the Book's folder can be reached;
+	// nil means it is never asked (Family, and fakes that say nothing).
+	checkFolder func(ctx context.Context) error
 }
 
 // IsFamily reports whether the Book is the Family Book: the request named
@@ -59,6 +62,10 @@ type Books struct {
 	// folder is one of the Household's Books. That is For's job, so a
 	// function never calls Open itself.
 	Open func(folderID string) Book
+	// checkFolder asks Google whether folderID is a folder the Google
+	// Connection can reach (googleclient.CheckFolder); nil means every
+	// folder can be.
+	checkFolder func(ctx context.Context, folderID string) error
 	// listed keeps the Household's list of Books for up to listFor; one per
 	// function instance in production, one per Fake in tests.
 	listed *bookList
@@ -113,6 +120,10 @@ func (b Books) open(folderID, name string, kind ledger.BookKind, familyLedger le
 	book.FamilyLedger = familyLedger
 	if familyLedger == nil {
 		book.FamilyLedger = book.Ledger
+		return book
+	}
+	if check := b.checkFolder; check != nil {
+		book.checkFolder = func(ctx context.Context) error { return check(ctx, folderID) }
 	}
 	return book
 }

@@ -277,7 +277,7 @@ func (s *Sheets) Read(ctx context.Context, tabs ...Tab) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, s.wrap("read", err)
 	}
-	snap := Snapshot{URL: URLFor(id), Rows: map[Tab][][]string{}}
+	snap := Snapshot{URL: URLFor(id), Rows: map[Tab][][]string{}, Headers: map[Tab][]string{}}
 	for _, tab := range tabs {
 		snap.Rows[tab] = [][]string{}
 	}
@@ -285,8 +285,12 @@ func (s *Sheets) Read(ctx context.Context, tabs ...Tab) (Snapshot, error) {
 		if i >= len(values) {
 			break
 		}
+		snap.Headers[tab] = []string{}
 		for r, cells := range values[i].Values {
 			if r == 0 {
+				for _, cell := range cells {
+					snap.Headers[tab] = append(snap.Headers[tab], cellString(cell))
+				}
 				continue // the header
 			}
 			row := make([]string, len(cells))

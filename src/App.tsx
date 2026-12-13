@@ -6,6 +6,7 @@ import type { VoiceResult } from './components/VoiceEntry'
 import { ApiError, getSessionState, type Expense } from './lib/api'
 import { setBusy } from './lib/appUpdate'
 import { FAMILY_BOOK, currentBook, useCurrentBook } from './lib/book'
+import { leaveRefusedBook } from './lib/bookCannotOpen'
 import { afterAdminLock, bookToShow, enterBook, openFor } from './lib/bookResolver'
 import { forgetMember, lastBookOf, rememberMember, rememberedMemberId } from './lib/device'
 import { takePairToken } from './lib/installPrompt'
@@ -204,7 +205,7 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
         setMemberId(back.member?.memberId ?? null)
         if (back.member) rememberMember(back.member.memberId)
         setView({ kind: 'home', justSaved: null })
-        void enterBook(back.member?.memberId ?? null, back.book).catch(() => {})
+        void enterBook(back.member?.memberId ?? null, back.book, { role: back.member?.role }).catch(() => {})
       }
     }
     document.addEventListener('visibilitychange', onVisibility)
@@ -220,6 +221,12 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
   useEffect(() => {
     if (leaving) void enterBook(null, FAMILY_BOOK).catch(() => {})
   }, [leaving])
+  // The open Book refused on a read (no longer in the list, its kind
+  // changed, its folder out of reach): back to Family, saying why.
+  const listed = model.data
+  useEffect(() => {
+    if (model.error) void leaveRefusedBook(model.error, { book: open, books: listed })
+  }, [model.error, open, listed])
 
   if (model.isPending) return <Splash label="Loading the Household…" />
   // A failed background refetch (after a save) keeps the data on screen.

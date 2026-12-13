@@ -1,9 +1,14 @@
 package deps
 
 import (
+	"context"
+	"fmt"
 	"sync"
 	"time"
 
+	"google.golang.org/api/googleapi"
+
+	"github.com/nayan9229/ExpenseManager/pkg/googleclient"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
 )
@@ -16,6 +21,9 @@ type Fake struct {
 	mu             sync.Mutex
 	familyFolderID string
 	books          map[string]FakeBook
+	// folders is what Google answers when asked about a folder itself
+	// (Books' folder check); a folder not in it can be reached.
+	folders map[string]error
 	// listed is this Household's kept list of Books: its own, so nothing a
 	// test reads reaches another test.
 	listed *bookList
@@ -35,6 +43,7 @@ func NewFake(familyFolderID string) *Fake {
 	return &Fake{
 		familyFolderID: familyFolderID,
 		books:          map[string]FakeBook{},
+		folders:        map[string]error{},
 		listed:         &bookList{},
 		now:            time.Date(2026, 10, 31, 9, 15, 0, 0, ledger.IST),
 	}
@@ -70,6 +79,40 @@ func (f *Fake) Book(folderID string) FakeBook {
 	return book
 }
 
+// FolderAnswers makes Google answer err when asked whether folderID can be
+// reached (nil: it can). Only the folder check hears it.
+func (f *Fake) FolderAnswers(folderID string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.folders[folderID] = err
+}
+
+// CannotReach makes folderID a folder the Google Connection cannot reach,
+// as Drive answers for a mistyped ID or another account's folder: every
+// call of the Book's Ledger and Receipt Store, and the folder check, fail
+// with Drive's 404 about the folder, marked as googleclient does.
+func (f *Fake) CannotReach(folderID string) {
+	err := NotFoundInDrive(folderID)
+	book := f.Book(folderID)
+	book.Ledger.Err, book.Store.Err = err, err
+	f.FolderAnswers(folderID, err)
+}
+
+// NotFoundInDrive is the error a Drive call about folderID reaches a
+// handler with when Drive does not show the folder to the Google
+// Connection: Google's own words and the folder ID inside, marked by
+// googleclient as the folder being out of reach.
+func NotFoundInDrive(folderID string) error {
+	return googleclient.FolderUnreachable(fmt.Errorf("drive: list %q under %s: %w", ledger.SpreadsheetName, folderID,
+		&googleapi.Error{Code: 404, Message: "File not found: " + folderID + ".", Errors: []googleapi.ErrorItem{{Reason: "notFound", Message: "File not found: " + folderID + "."}}}))
+}
+
+func (f *Fake) folder(_ context.Context, folderID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.folders[folderID]
+}
+
 // Books is the composition point over these fakes.
 func (f *Fake) Books() Books {
 	return Books{
@@ -78,7 +121,8 @@ func (f *Fake) Books() Books {
 			book := f.Book(folderID)
 			return Book{Ledger: book.Ledger, Store: book.Store, FolderID: folderID}
 		},
-		listed: f.listed,
-		now:    f.clock,
+		checkFolder: f.folder,
+		listed:      f.listed,
+		now:         f.clock,
 	}
 }
