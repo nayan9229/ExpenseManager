@@ -92,22 +92,24 @@ export async function openBook(
   if (!ready) {
     const family = book === FAMILY_BOOK
     if (!family && !online()) throw new BookCannotOpen('offline', book, nameOf(client, book))
-    const bootstrap = family || role === 'admin'
     try {
-      await client.fetchQuery({ queryKey: readModelKey(book), queryFn: () => loadReadModel({ fetchImpl, store, queue, book, bootstrap }) })
+      await client.fetchQuery({ queryKey: readModelKey(book), queryFn: () => loadReadModel({ fetchImpl, store, queue, book, role }) })
     } catch (err) {
       if (family) throw err
-      throw whyNotOpened(err, book, nameOf(client, book), bootstrap)
+      throw whyNotOpened(err, book, nameOf(client, book))
     }
   }
   setCurrentBook(book)
 }
 
-/** The failure a first load of `book` (not Family) rejects with. */
-function whyNotOpened(err: unknown, book: BookId, name: string, bootstrap: boolean): unknown {
+/**
+ * The failure a first load of `book` (not Family) rejects with, worded with
+ * the Book's `name`; a load by a Member who may not Bootstrap a Book with no
+ * Ledger already rejected with `ask-admin` (loadReadModel).
+ */
+function whyNotOpened(err: unknown, book: BookId, name: string): unknown {
   const refused = bookRefused(err, book)
   if (refused) return new BookCannotOpen(refused, book, name, { cause: err })
-  if (!bootstrap && err instanceof ApiError && err.code === 'LEDGER_NOT_FOUND') return new BookCannotOpen('ask-admin', book, name, { cause: err })
   if (!(err instanceof ApiError)) return new BookCannotOpen('offline', book, name, { cause: err })
   return err
 }

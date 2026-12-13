@@ -1,5 +1,5 @@
 import { Check, CircleCheck, CircleDashed, Info, Mic, RefreshCw, TriangleAlert } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BookLookProvider } from './components/BookLook'
 import { Button } from './components/Button'
 import type { VoiceResult } from './components/VoiceEntry'
@@ -14,7 +14,7 @@ import { backgroundTimer, startingMember } from './lib/adminLock'
 import { monthOf, type Month } from './lib/month'
 import type { ExpenseDraft } from './lib/quickExpense'
 import { reconnectOutcomeMessage, type ReconnectOutcome } from './lib/googleConnection'
-import { queryClient, readModelKey, useReadModel } from './lib/readModel'
+import { queryClient, readModelKey, setRoleOnScreen, useReadModel } from './lib/readModel'
 import { afterReconnect, landedReconnectOutcome, useGoogleConnection } from './lib/reconnect'
 import { AdminMode } from './screens/AdminMode'
 import { Gatekeeper } from './screens/Gatekeeper'
@@ -218,6 +218,10 @@ function PairedApp({ onUnpaired }: { onUnpaired: () => void }) {
   const open = useCurrentBook()
   const onScreen = model.data ? (model.data.members.find((m) => m.memberId === adminId && m.role === 'admin') ?? startingMember(model.data.members, memberId)) : null
   const leaving = model.data !== undefined && view.kind === 'home' && bookToShow(model.data, onScreen?.role ?? null, open, model.error) !== open
+  // Every load of the shared read model is for the Member on screen: only
+  // while the Admin is, may it Bootstrap a Book other than Family.
+  const roleOnScreen = onScreen?.role ?? null
+  useLayoutEffect(() => setRoleOnScreen(roleOnScreen), [roleOnScreen])
   useEffect(() => {
     if (leaving) void enterBook(null, FAMILY_BOOK).catch(() => {})
   }, [leaving])
