@@ -36,6 +36,10 @@ var fixedNow = time.Date(2026, 10, 31, 9, 15, 0, 0, ledger.IST)
 const householdID = "household-folder"
 
 type fixture struct {
+	// books is the Household: the Family Book in householdID, and any
+	// other Book a test asks it for by folder.
+	books *deps.Fake
+	// ledger and store are the Family Book's.
 	ledger *ledger.Fake
 	store  *receiptstore.Fake
 	srv    *httptest.Server
@@ -47,7 +51,7 @@ func newFixture(t *testing.T) fixture {
 	t.Helper()
 	t.Setenv("JWT_SECRET", jwtSecret)
 	books := deps.NewFake(householdID)
-	f := fixture{ledger: books.Family().Ledger, store: books.Family().Store}
+	f := fixture{books: books, ledger: books.Family().Ledger, store: books.Family().Store}
 	f.ledger.Seed(ledger.Members,
 		[]string{"admin", "Admin", "admin", "UPI", "1234", "#6E7250"},
 		[]string{"ramesh", "Ramesh", "parent", "Cash", "0123", "#A98545"},
