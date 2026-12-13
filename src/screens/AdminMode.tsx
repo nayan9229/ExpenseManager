@@ -26,6 +26,7 @@ import { UpdateBanner } from '../components/UpdateBanner'
 import { ApiError, runBootstrap, type Category, type Expense, type Member, type ReadModel } from '../lib/api'
 import { receiptNumberLine } from '../lib/receipts'
 import { markPaidBack, useMonthModel, usePendingReimbursements } from '../lib/adminData'
+import { currentBook } from '../lib/book'
 import { skippedBookLines } from '../lib/bookList'
 import {
   breakdown,
@@ -795,9 +796,10 @@ function RepairButton({ onUnpaired }: { onUnpaired: () => void }) {
   async function repair() {
     setState({ kind: 'running' })
     try {
-      const report = await runBootstrap()
+      const book = currentBook()
+      const report = await runBootstrap(fetch, book)
       setState({ kind: 'done', lines: repairSummary(report), warnings: repairWarnings(report) })
-      void queryClient.invalidateQueries({ queryKey: readModelKey })
+      void queryClient.invalidateQueries({ queryKey: readModelKey(book) })
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return onUnpaired()
       setState({ kind: 'failed', message: err instanceof Error ? err.message : 'Could not reach the server.' })

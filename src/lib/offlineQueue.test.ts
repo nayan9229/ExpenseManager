@@ -647,7 +647,7 @@ describe('a slow server', () => {
   })
 
   test('any other refusal is retried as it is', () => {
-    const base = { seq: 1, expenseId: 'e', queuedAt: '', attempts: 1, state: 'needs-attention' as const }
+    const base = { seq: 1, expenseId: 'e', book: 'family', queuedAt: '', attempts: 1, state: 'needs-attention' as const }
     const refused = { ...base, kind: 'delete' as const, payload: { id: 'e' }, lastError: { status: 422, code: 'INVALID_NOTE', message: 'Too long' } }
     expect(retryChoice(refused)).toEqual({ label: 'Retry', force: false })
   })

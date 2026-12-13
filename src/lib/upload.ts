@@ -13,6 +13,7 @@
  * error message.
  */
 import { ApiError } from './api'
+import { currentBook, withBook, type BookId } from './book'
 import { isGoogleDisconnected } from './googleConnection'
 
 /** Retries after the first try; four PUTs at most. */
@@ -38,9 +39,12 @@ export type UploadSession = {
   name: string
 }
 
-/** Asks `upload-url` for a fresh resumable session. Rejects with an ApiError on a non-2xx answer. */
-export async function requestUploadSession(req: SessionRequest, fetchImpl: typeof fetch = fetch): Promise<UploadSession> {
-  const res = await fetchImpl('/api/upload-url', {
+/**
+ * Asks `upload-url` for a fresh resumable session in `book`'s Receipt Store
+ * (the current Book's when left out). Rejects with an ApiError on a non-2xx answer.
+ */
+export async function requestUploadSession(req: SessionRequest, fetchImpl: typeof fetch = fetch, book: BookId = currentBook()): Promise<UploadSession> {
+  const res = await fetchImpl(withBook('/api/upload-url', book), {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     credentials: 'same-origin',
@@ -130,6 +134,8 @@ export type UploadDeps = {
   onProgress?: (fraction: number) => void
   /** Waits between tries; tests pass a no-op. */
   sleep?: (ms: number) => Promise<void>
+  /** The Book whose Receipt Store takes the file: the current Book when left out, read once as the upload starts. */
+  book?: BookId
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -147,7 +153,7 @@ const backoff = (n: number) => 1000 * 2 ** n
  */
 export async function uploadReceipt(
   receipt: ReceiptUpload,
-  { fetchImpl = fetch, put = xhrPut, onProgress, sleep = wait }: UploadDeps = {},
+  { fetchImpl = fetch, put = xhrPut, onProgress, sleep = wait, book = currentBook() }: UploadDeps = {},
 ): Promise<UploadedReceipt> {
   let lastProblem = 'the connection dropped'
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
@@ -159,6 +165,7 @@ export async function uploadReceipt(
       session = await requestUploadSession(
         { name: receipt.name, mimeType: receipt.mimeType, size: receipt.blob.size, expenseDate: receipt.expenseDate },
         fetchImpl,
+        book,
       )
     } catch (err) {
       if (err instanceof ApiError && err.status < 500 && err.status !== 429) throw err
