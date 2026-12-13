@@ -21,12 +21,15 @@ type OCR interface {
 	Read(ctx context.Context, r Receipt) (Answer, error)
 }
 
-// Receipt is the file the model reads, and the Household's Categories it
-// picks one from (the schema's Category enum).
+// Receipt is the file the model reads, the Book's Categories it picks one
+// from (the schema's Category enum), and the instruction it reads them by.
 type Receipt struct {
 	Bytes      []byte
 	MIMEType   string
 	Categories []string
+	// Prompt is the instruction sent with the file (PromptFor the Book's
+	// kind). Blank sends Prompt, the Monthly Book's.
+	Prompt string
 }
 
 // Answer is the model's reply, before validation.
