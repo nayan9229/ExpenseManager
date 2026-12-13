@@ -19,13 +19,21 @@ import (
 // files, and upload-url does too; this guards a file put in Drive by hand.
 const MaxSize = 20 << 20
 
-// Service is the `ocr` function with its seams injected.
+// Wiring is the `ocr` function wired to its seams.
+type Wiring struct {
+	// Books hands each request the Book it works on (deps.Books.For).
+	Books deps.Books
+	OCR   OCR
+}
+
+// Service is the `ocr` function at work on one request, in the Book that
+// request was handed.
 type Service struct {
 	Store receiptstore.Store
-	// Ledger supplies the Household's Categories, the model's Category enum.
+	// Ledger supplies the Book's Categories, the model's Category enum.
 	Ledger ledger.Ledger
 	OCR    OCR
-	// FolderID is the Household's Drive folder (GOOGLE_DRIVE_FOLDER_ID).
+	// FolderID is the Book's Drive folder.
 	FolderID string
 }
 
@@ -35,12 +43,12 @@ type Request struct {
 }
 
 // Handler is the guarded function: a valid Session first, then the work.
-func (s Service) Handler() http.HandlerFunc {
-	return session.Require(s.serve)
+func (h Wiring) Handler() http.HandlerFunc {
+	return session.Require(h.serve)
 }
 
 // Handler is the production entry point: Session, method, then the Gemini
-// configuration and the Google seams from the environment.
+// configuration and the Household's Books from the environment.
 func Handler(w http.ResponseWriter, r *http.Request) {
 	function.Production(func(r *http.Request) (http.HandlerFunc, error) {
 		cfg, err := ConfigFromEnv()
@@ -51,17 +59,27 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		return Service{Store: d.Store, Ledger: d.Ledger, OCR: NewGemini(cfg), FolderID: d.FolderID}.serve, nil
+		return Wiring{Books: d.Books, OCR: NewGemini(cfg)}.serve, nil
 	})(w, r)
 }
 
 // function is the `ocr` function's name and methods.
 var function = endpoint.Function{Name: "ocr", Methods: []string{http.MethodPost}}
 
-func (s Service) serve(w http.ResponseWriter, r *http.Request) {
+// serve checks the method, has the request handed its Book, and serves it
+// there.
+func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if function.RejectMethod(w, r) {
 		return
 	}
+	book, ok := h.Books.For(w, r)
+	if !ok {
+		return
+	}
+	Service{Store: book.Store, Ledger: book.Ledger, OCR: h.OCR, FolderID: book.FolderID}.serve(w, r)
+}
+
+func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	var req Request
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil || req.FileID == "" {
 		httpjson.WriteError(w, http.StatusBadRequest, "BAD_REQUEST", "The body must be JSON with fileId")

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nayan9229/ExpenseManager/pkg/deps"
 	"github.com/nayan9229/ExpenseManager/pkg/googleclient"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
 	"github.com/nayan9229/ExpenseManager/pkg/session"
@@ -33,8 +34,9 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	t.Setenv("JWT_SECRET", jwtSecret)
-	f := fixture{store: receiptstore.NewFake()}
-	f.srv = httptest.NewServer(uploadurl.Service{Store: f.store, FolderID: householdID}.Handler())
+	books := deps.NewFake(householdID)
+	f := fixture{store: books.Family().Store}
+	f.srv = httptest.NewServer(uploadurl.Wiring{Books: books.Books()}.Handler())
 	t.Cleanup(f.srv.Close)
 	return f
 }
