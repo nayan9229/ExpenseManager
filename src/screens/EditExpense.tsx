@@ -7,6 +7,7 @@ import { currentBook } from '../lib/book'
 import { bookKind } from '../lib/bookList'
 import { canEdit, draftFromExpense, toUpdateInput } from '../lib/editExpense'
 import { istToday } from '../lib/istDate'
+import { useHeldPayees } from '../lib/payeeSuggestions'
 import type { ExpenseDraft } from '../lib/quickExpense'
 import { removeExpense, saveEdit } from '../lib/readModel'
 
@@ -40,6 +41,8 @@ export function EditExpense({ member, model, expense, onSaved, onDeleted, onCanc
   const [today] = useState(() => istToday())
   // The Book the Expense was opened from: the edit or delete acts there.
   const [book] = useState(currentBook)
+  // The Payees already used in the Book, read once from what the phone holds.
+  const payees = useHeldPayees(book, bookKind(model, book) === 'whole')
   const [pending, setPending] = useState<'saved' | 'deleted' | null>(null)
   const busy = pending !== null
   const [confirming, setConfirming] = useState(false)
@@ -122,6 +125,7 @@ export function EditExpense({ member, model, expense, onSaved, onDeleted, onCanc
       footer={footer}
       receiptNumberField
       payeeField={kind === 'whole'}
+      payees={payees}
     />
   )
 }

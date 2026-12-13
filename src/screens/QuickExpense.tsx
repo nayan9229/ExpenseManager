@@ -4,6 +4,7 @@ import { ApiError, type Expense, type Member, type ReadModel } from '../lib/api'
 import { currentBook } from '../lib/book'
 import { bookKind } from '../lib/bookList'
 import { istToday } from '../lib/istDate'
+import { useHeldPayees } from '../lib/payeeSuggestions'
 import { newDraft, newExpenseId, toCreateInput, type ExpenseDraft } from '../lib/quickExpense'
 import { saveExpense } from '../lib/readModel'
 
@@ -30,6 +31,9 @@ export function QuickExpense({ member, model, prefill, notice, onSaved, onCancel
   const [id] = useState(() => newExpenseId())
   // The Book the screen opened in is the one the Expense is saved in.
   const [book] = useState(currentBook)
+  const whole = bookKind(model, book) === 'whole'
+  // The Payees already used in the Book, read once from what the phone holds.
+  const payees = useHeldPayees(book, whole)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -66,7 +70,8 @@ export function QuickExpense({ member, model, prefill, notice, onSaved, onCancel
       error={error}
       onSubmit={(draft) => void submit(draft)}
       onCancel={onCancel}
-      payeeField={bookKind(model, book) === 'whole'}
+      payeeField={whole}
+      payees={payees}
     >
       {notice}
     </ExpenseForm>
