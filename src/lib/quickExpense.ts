@@ -6,8 +6,9 @@
  * The draft is shared with ticket 05 (edit), 06 (Receipt prefill) and 10
  * (voice prefill): they start from `newDraft` or their own partial draft.
  */
-import { isActive, MAX_PAYEE, MAX_RECEIPT_NUMBER, normalisePayee, normaliseReceiptNumber, visibleTo, type Category, type CreateExpenseInput, type Expense, type Member, type PaymentMethod, type ReimbursementStatus, type Role } from './api'
+import { isActive, MAX_RECEIPT_NUMBER, normaliseReceiptNumber, visibleTo, type Category, type CreateExpenseInput, type Expense, type Member, type PaymentMethod, type ReimbursementStatus, type Role } from './api'
 import { addDays } from './istDate'
+import { fitPayee, MAX_PAYEE, normalisePayee } from './payee'
 
 /** Everything the Quick Expense form edits. */
 export type ExpenseDraft = {
@@ -104,7 +105,7 @@ export function draftProblem(draft: ExpenseDraft, today: string): string | null 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.expenseDate)) return 'Pick a date'
   if (draft.expenseDate > addDays(today, 1)) return 'The date cannot be after tomorrow'
   if ((normaliseReceiptNumber(draft.receiptNumber)?.length ?? 0) > MAX_RECEIPT_NUMBER) return `The Receipt No. can be at most ${MAX_RECEIPT_NUMBER} characters`
-  if ([...(normalisePayee(draft.payee) ?? '')].length > MAX_PAYEE) return `The Payee can be at most ${MAX_PAYEE} characters`
+  if (fitPayee(draft.payee).tooLong) return `The Payee can be at most ${MAX_PAYEE} characters`
   return null
 }
 

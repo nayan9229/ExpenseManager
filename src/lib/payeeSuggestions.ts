@@ -7,9 +7,9 @@
  */
 import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { useState } from 'react'
-import { isActive, normalisePayee, type Expense } from './api'
-import { payeeKey } from './adminMode'
+import { isActive, type Expense } from './api'
 import type { BookId } from './book'
+import { normalisePayee, payeeKey } from './payee'
 import { byNewest } from './quickExpense'
 import { allReadModelsKey } from './readModel'
 

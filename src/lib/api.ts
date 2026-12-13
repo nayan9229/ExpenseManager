@@ -238,17 +238,8 @@ export function normaliseReceiptNumber(value: string | null | undefined): string
   return number === '' ? undefined : number
 }
 
-/** The longest Payee the Ledger takes, in characters (pkg/ledger MaxPayeeLength). */
-export const MAX_PAYEE = 80
-
-/**
- * A Payee as the server keeps it: trimmed, with the spaces inside it
- * collapsed to one; undefined when blank or absent (none).
- */
-export function normalisePayee(value: string | null | undefined): string | undefined {
-  const payee = (value ?? '').trim().split(/\s+/).join(' ')
-  return payee === '' ? undefined : payee
-}
+/** The Payee text rules live in ./payee; kept here too, beside the Expense they belong to. */
+export { MAX_PAYEE, normalisePayee } from './payee'
 
 /** The Expense that already holds this Receipt, when `err` is a 409 DUPLICATE_RECEIPT; otherwise null. */
 export function duplicateReceiptOf(err: unknown): Expense | null {

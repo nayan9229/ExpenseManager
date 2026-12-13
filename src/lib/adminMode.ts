@@ -6,6 +6,7 @@
  */
 import { isActive, type BookKind, type BootstrapReport, type Category, type Expense, type Member, type RecurringRule } from './api'
 import { daysIn, monthLabel, monthOf, type Month } from './month'
+import { normalisePayee, payeeKey } from './payee'
 import type { ExpenseDraft } from './quickExpense'
 
 /** One bar: spend against a Budget. No Budget (0) means no bar: `fraction` is null. */
@@ -159,12 +160,6 @@ export type PayeeTotal = {
 /** The name Admin Mode gives Expenses without a Payee; their key is ''. */
 export const NO_PAYEE = 'No Payee'
 
-/** Spaces around and repeated inside a Payee dropped, as the server stores it. */
-const tidyPayee = (payee: string | undefined) => (payee ?? '').trim().split(/\s+/).join(' ')
-
-/** A Payee's grouping key: Payees that differ only in capitals or spacing are one. */
-export const payeeKey = (payee: string | undefined) => tidyPayee(payee).toLowerCase()
-
 /** Newest first: the later Expense Date, then the one logged later. */
 function newestFirst(a: Expense, b: Expense): number {
   if (a.expenseDate !== b.expenseDate) return a.expenseDate < b.expenseDate ? 1 : -1
@@ -184,7 +179,7 @@ export function payeeTotals(expenses: Expense[]): PayeeTotal[] {
       const sorted = [...list].sort(newestFirst)
       return {
         key,
-        name: key === '' ? NO_PAYEE : tidyPayee(sorted[0]?.payee),
+        name: normalisePayee(sorted[0]?.payee) ?? NO_PAYEE,
         total: sorted.reduce((sum, e) => addRupees(sum, e.amount), 0),
         count: sorted.length,
         expenses: sorted,
