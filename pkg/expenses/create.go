@@ -142,6 +142,10 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 		writeLedgerError(w, err)
 		return
 	}
+	if s.Book.KindMismatched(snap) {
+		s.Book.WriteKindMismatch(w)
+		return
+	}
 	// Idempotent replay first: a create the client retried after a lost
 	// response is answered with what was stored, whatever it sends now.
 	if stored, _, ok := ledger.FindExpense(snap.Rows[ledger.Expenses], strings.ToLower(req.ID)); ok {

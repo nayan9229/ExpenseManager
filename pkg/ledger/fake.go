@@ -70,6 +70,9 @@ func (f *Fake) Ensure(_ context.Context, layout Layout) (Report, error) {
 	if f.Err != nil {
 		return Report{}, f.Err
 	}
+	if t, ok := f.tabs[Categories]; ok && f.Exists && layout.Has(Categories) && layout.mismatched(t.Header) {
+		return Report{}, ErrKindMismatch
+	}
 	report := Report{
 		SpreadsheetID: f.id(), URL: URLFor(f.id()),
 		TabCreated: map[Tab]bool{}, HeaderWritten: map[Tab]bool{}, HeaderExtended: map[Tab][]string{}, HeaderMismatch: map[Tab][]string{},

@@ -63,7 +63,9 @@ type Ledger interface {
 	// the headers with only trailing ones missing (a Ledger made before a
 	// column was appended) gets the missing ones written at its end; any
 	// other row 1 is left alone and reported. Running it twice changes
-	// nothing.
+	// nothing. A Ledger whose Categories tab shows it was set up as the other
+	// kind of Book than the layout's is ErrKindMismatch, and nothing is
+	// written.
 	Ensure(ctx context.Context, layout Layout) (Report, error)
 	// Read returns the data rows (everything below the header) of each tab
 	// in one round-trip. Rows are padded to the tab's column count and blank

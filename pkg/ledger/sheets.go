@@ -125,6 +125,9 @@ func (s *Sheets) Ensure(ctx context.Context, layout Layout) (Report, error) {
 		if err != nil {
 			return Report{}, err
 		}
+		if header, ok := firstRows[Categories]; ok && layout.mismatched(header) {
+			return Report{}, ErrKindMismatch
+		}
 		for _, tab := range found {
 			props := existing[string(tab)]
 			if props.GridProperties == nil || props.GridProperties.FrozenRowCount < 1 {

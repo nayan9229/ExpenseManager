@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/nayan9229/ExpenseManager/pkg/bootstrap"
@@ -233,26 +234,54 @@ func TestAWholeBooksCategoriesInUseAreNeverSeeded(t *testing.T) {
 	}
 }
 
-// A Whole Book's Categories tab headed as a Monthly Book's is not repaired:
-// the Admin is told, the row is left alone.
-func TestAWholeBooksCategoriesHeadedMonthlyIsReportedNotRewritten(t *testing.T) {
+// A Book's kind is fixed by its first Bootstrap (spec): a Ledger whose
+// Categories Budget column is headed as the other kind's was set up as the
+// other kind, so Bootstrap refuses with BOOK_KIND_MISMATCH and writes
+// nothing, not even a tab the row's kind would add.
+func TestBootstrappingABookWhoseLedgerWasSetUpAsTheOtherKindChangesNothing(t *testing.T) {
+	for name, c := range map[string]struct {
+		folder, book, header string
+	}{
+		"a Whole Book set up as Monthly": {homeBuildFolder, "Home Build", "Monthly_Budget_Limit"},
+		// Shop's row says Monthly, which would add Recurring_Rules.
+		"a Monthly Book set up as Whole": {shopFolder, "Shop", " budget_limit "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHousehold(t)
+			book := h.books.Book(c.folder)
+			book.Store.EnsureFolder(t.Context(), c.folder, "Receipts")
+			book.Ledger.Seed(ledger.Expenses)
+			book.Ledger.Seed(ledger.Categories, []string{"Steel", "🔩", "#4A3728", "900000", "admin"})
+			book.Ledger.Tab(ledger.Categories).Header[3] = c.header
+			before, family := h.snapshot(c.folder), h.snapshot(householdFolder)
+
+			status, body := h.bootstrapBook(t, c.folder)
+
+			if status != http.StatusConflict || body["code"] != "BOOK_KIND_MISMATCH" {
+				t.Fatalf("answer = %d %v, want 409 BOOK_KIND_MISMATCH", status, body)
+			}
+			if message, _ := body["message"].(string); !strings.Contains(message, c.book) {
+				t.Errorf("message = %q, want it to name %q", message, c.book)
+			}
+			h.assertUntouched(t, c.book, c.folder, before)
+			h.assertUntouched(t, "Family", householdFolder, family)
+		})
+	}
+}
+
+// Family has no kind to mismatch: its Budget column headed as a Whole
+// Book's is reported for the Admin to fix, as any odd header always was.
+func TestFamilysBootstrapNeverChecksAKind(t *testing.T) {
 	h := newHousehold(t)
-	homeBuild := h.books.Book(homeBuildFolder).Ledger
-	homeBuild.Seed(ledger.Expenses)
-	homeBuild.Seed(ledger.Categories, []string{"Steel", "🔩", "#4A3728", "900000", "admin"})
+	h.books.Family().Ledger.Tab(ledger.Categories).Header[3] = "Budget_Limit"
 
-	_, report := h.bootstrapBook(t, homeBuildFolder)
+	status, body := call(t, h.srv, http.MethodPost, pairedCookie(t))
 
-	mismatches := list(t, report, "headerMismatches")
-	if len(mismatches) != 1 || mismatches[0].(map[string]any)["tab"] != "Categories" {
-		t.Fatalf("headerMismatches = %v, want the Categories tab", mismatches)
+	if status != http.StatusOK {
+		t.Fatalf("Family's Bootstrap = %d %v, want 200", status, body)
 	}
-	want := []any{"Category_Name", "Icon_Emoji", "Color_Hex", "Budget_Limit", "Visible_To_Roles"}
-	if got := mismatches[0].(map[string]any)["expected"]; !reflect.DeepEqual(got, want) {
-		t.Errorf("expected = %v, want the Whole Book's header %v", got, want)
-	}
-	if got := homeBuild.Tab(ledger.Categories).Header; !reflect.DeepEqual(got, ledger.Columns[ledger.Categories]) {
-		t.Errorf("Bootstrap rewrote row 1 to %q", got)
+	if mismatches := list(t, body, "headerMismatches"); len(mismatches) != 1 || mismatches[0].(map[string]any)["tab"] != "Categories" {
+		t.Errorf("headerMismatches = %v, want the Categories tab reported", mismatches)
 	}
 }
 
