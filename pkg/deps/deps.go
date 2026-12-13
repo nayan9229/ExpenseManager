@@ -84,6 +84,9 @@ func overGoogle(svc googleclient.Services, cfg googleclient.Config) Books {
 				FolderID: folderID,
 			}
 		},
+		checkFolder: func(ctx context.Context, folderID string) error {
+			return googleclient.CheckFolder(ctx, svc.Drive, folderID)
+		},
 		listed: instanceList,
 	}
 }

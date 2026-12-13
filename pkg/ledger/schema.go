@@ -152,6 +152,9 @@ func missingHeaders(want, row []string) []string {
 type Snapshot struct {
 	URL  string
 	Rows map[Tab][][]string
+	// Headers is row 1 of each requested tab as it stands in the sheet
+	// (nil for a tab the Ledger lacks), from the same round-trip as Rows.
+	Headers map[Tab][]string
 }
 
 // URLFor is the browser link to a spreadsheet.

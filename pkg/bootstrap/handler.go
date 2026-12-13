@@ -43,6 +43,10 @@ type Service struct {
 	Layout ledger.Layout
 	// Kind picks the Categories a new Ledger is seeded with.
 	Kind ledger.BookKind
+	// Book is the Book being Bootstrapped: its folder is checked before
+	// anything is made in it, and a failure because it cannot be reached
+	// names it (deps.Book.CheckFolder, Explain). Family's never is.
+	Book deps.Book
 }
 
 // Item is one thing Bootstrap ensured.
@@ -115,20 +119,25 @@ func (h Wiring) serve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	Service{Store: book.Store, Ledger: book.Ledger, FolderID: book.FolderID, Layout: book.Layout(), Kind: book.Kind}.serve(w, r)
+	Service{Store: book.Store, Ledger: book.Ledger, FolderID: book.FolderID, Layout: book.Layout(), Kind: book.Kind, Book: book}.serve(w, r)
 }
 
 func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	fail := func(err error) { googleerror.Write(w, s.Book.Explain(ctx, err)) }
 
+	if err := s.Book.CheckFolder(ctx); err != nil {
+		googleerror.Write(w, err)
+		return
+	}
 	folder, err := s.Store.EnsureFolder(ctx, s.FolderID, ReceiptsFolderName)
 	if err != nil {
-		googleerror.Write(w, err)
+		fail(err)
 		return
 	}
 	ensured, err := s.Ledger.Ensure(ctx, s.Layout)
 	if err != nil {
-		googleerror.Write(w, err)
+		fail(err)
 		return
 	}
 	report := Report{
@@ -157,7 +166,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	seeded := seededTabs(s.Layout)
 	snap, err := s.Ledger.Read(ctx, seeded...)
 	if err != nil {
-		googleerror.Write(w, err)
+		fail(err)
 		return
 	}
 	for _, tab := range seeded {
@@ -166,7 +175,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		rows := seedRows(tab, s.Kind)
 		if err := s.Ledger.Append(ctx, tab, rows); err != nil {
-			googleerror.Write(w, err)
+			fail(err)
 			return
 		}
 		report.Seeded[tab] = len(rows)

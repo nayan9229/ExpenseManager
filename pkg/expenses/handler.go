@@ -188,6 +188,10 @@ func (s Service) read(w http.ResponseWriter, r *http.Request) {
 		writeLedgerError(w, err)
 		return
 	}
+	if s.Book.KindMismatched(snap) {
+		s.Book.WriteKindMismatch(w)
+		return
+	}
 	model := ReadModel{
 		Expenses:       []Expense{},
 		Members:        []Member{},
@@ -247,7 +251,7 @@ func (s Service) snapshot(r *http.Request) (ledger.Snapshot, error) {
 	}
 	snap, err := s.Ledger.Read(r.Context(), tabs...)
 	if err != nil {
-		return ledger.Snapshot{}, err
+		return ledger.Snapshot{}, s.Book.Explain(r.Context(), err)
 	}
 	household, err := s.Book.FamilyLedger.Read(r.Context(), ledger.Members, ledger.Books)
 	if err != nil {
