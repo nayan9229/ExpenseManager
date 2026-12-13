@@ -18,6 +18,8 @@ import (
 type Deps struct {
 	Store  receiptstore.Store
 	Ledger ledger.Ledger
+	// Books hands each request the Book it works on (Books.For).
+	Books Books
 	// FolderID is the Household's Drive folder (GOOGLE_DRIVE_FOLDER_ID).
 	FolderID string
 	// Google is the configuration the seams were built from, for the one
@@ -51,9 +53,31 @@ func FromEnv(ctx context.Context) (Deps, error) {
 	return Deps{
 		Store:       receiptstore.NewDrive(svc.Drive, svc.HTTP),
 		Ledger:      ledger.NewSheets(svc.Sheets, svc.Drive, cfg.DriveFolderID, cfg.SheetID),
+		Books:       overGoogle(svc, cfg),
 		FolderID:    cfg.DriveFolderID,
 		Google:      cfg,
 		Resolver:    resolver,
 		Connections: connections,
 	}, nil
+}
+
+// overGoogle is the Household's Books in the Admin's Drive. The Family Book
+// is the folder the environment names, and GOOGLE_SHEET_ID is its Ledger's
+// alone: every other Book's Ledger is found by name inside its own folder.
+func overGoogle(svc googleclient.Services, cfg googleclient.Config) Books {
+	store := receiptstore.NewDrive(svc.Drive, svc.HTTP)
+	return Books{
+		FamilyFolderID: cfg.DriveFolderID,
+		Open: func(folderID string) Book {
+			sheetID := ""
+			if folderID == cfg.DriveFolderID {
+				sheetID = cfg.SheetID
+			}
+			return Book{
+				Ledger:   ledger.NewSheets(svc.Sheets, svc.Drive, folderID, sheetID),
+				Store:    store,
+				FolderID: folderID,
+			}
+		},
+	}
 }
