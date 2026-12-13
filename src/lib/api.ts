@@ -256,7 +256,7 @@ export type Book = {
 /** Why a row of the `Books` tab is not a Book. */
 export type BookSkipReason = 'NO_NAME' | 'NO_FOLDER_ID' | 'UNKNOWN_KIND' | 'DUPLICATE_FOLDER' | 'FAMILY_FOLDER'
 
-/** A row of the `Books` tab the Admin has to fix; `row` is the row number the sheet shows. */
+/** A row of the `Books` tab the Admin has to fix; `row` is the row number the Family Ledger's `Books` tab shows. */
 export type SkippedBookRow = { row: number; reason: BookSkipReason }
 
 /** What the `expenses` GET returns: everything a device needs to start. */

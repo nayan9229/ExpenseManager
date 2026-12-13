@@ -94,7 +94,8 @@ type Book struct {
 
 // SkippedBookRow is a Books row that is not a Book, for the Admin to fix.
 type SkippedBookRow struct {
-	// Row is the row number as the sheet shows it (the header is row 1).
+	// Row is the row number as the Family Ledger's Books tab shows it (the
+	// header is row 1).
 	Row    int                   `json:"row"`
 	Reason ledger.BookSkipReason `json:"reason"`
 }
