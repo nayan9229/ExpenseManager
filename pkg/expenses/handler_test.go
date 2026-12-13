@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nayan9229/ExpenseManager/pkg/deps"
 	"github.com/nayan9229/ExpenseManager/pkg/expenses"
 	"github.com/nayan9229/ExpenseManager/pkg/ledger"
 	"github.com/nayan9229/ExpenseManager/pkg/receiptstore"
@@ -45,7 +46,8 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	t.Setenv("JWT_SECRET", jwtSecret)
-	f := fixture{ledger: ledger.NewFake(), store: receiptstore.NewFake()}
+	books := deps.NewFake(householdID)
+	f := fixture{ledger: books.Family().Ledger, store: books.Family().Store}
 	f.ledger.Seed(ledger.Members,
 		[]string{"admin", "Admin", "admin", "UPI", "1234", "#6E7250"},
 		[]string{"ramesh", "Ramesh", "parent", "Cash", "0123", "#A98545"},
@@ -59,8 +61,8 @@ func newFixture(t *testing.T) fixture {
 		[]string{"rent", "Rent", "25000", "Household & Help", "1"},
 	)
 	f.ledger.Seed(ledger.Expenses)
-	svc := expenses.Service{Ledger: f.ledger, Store: f.store, FolderID: householdID, Now: func() time.Time { return fixedNow }}
-	f.srv = httptest.NewServer(svc.Handler())
+	wiring := expenses.Wiring{Books: books.Books(), Now: func() time.Time { return fixedNow }}
+	f.srv = httptest.NewServer(wiring.Handler())
 	t.Cleanup(f.srv.Close)
 	return f
 }
@@ -255,7 +257,7 @@ func TestAnyOtherMethodIsRejectedNamingTheFourItServes(t *testing.T) {
 
 func TestAMissingLedgerAsksForBootstrap(t *testing.T) {
 	t.Setenv("JWT_SECRET", jwtSecret)
-	srv := httptest.NewServer(expenses.Service{Ledger: ledger.NewFake()}.Handler())
+	srv := httptest.NewServer(expenses.Wiring{Books: deps.NewFake(householdID).Books()}.Handler())
 	t.Cleanup(srv.Close)
 
 	status, raw := call(t, srv, http.MethodGet, pairedCookie(t))
