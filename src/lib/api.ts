@@ -4,7 +4,13 @@
  * One function per endpoint so tests can hand in a fake `fetch` that returns
  * exactly one response shape. Every non-2xx body is the server's
  * `{ code, message }` envelope and is surfaced as an ApiError.
+ *
+ * Every call that touches money or a Receipt takes the Book it acts on as
+ * its last argument (ADR-0005). Left out, it is the current Book. Family is
+ * sent as no `book` parameter at all, so its requests are what they were
+ * before Books.
  */
+import { currentBook, withBook, type BookId } from './book'
 
 /** Non-2xx response from a function. `code` is the server's machine-readable reason. */
 export class ApiError extends Error {
@@ -266,11 +272,11 @@ export type HeaderExtension = { tab: string; added: string[] }
 export type HeaderMismatch = { tab: string; found: string[]; expected: string[]; message: string }
 
 /**
- * Runs Bootstrap: ensures the Receipt Store and the Ledger exist with their
- * tabs, headers and seed rows. Idempotent, so calling it again is harmless.
+ * Runs Bootstrap of `book`: ensures its Receipt Store and Ledger exist with
+ * their tabs, headers and seed rows. Idempotent, so calling it again is harmless.
  */
-export async function runBootstrap(fetchImpl: typeof fetch = fetch): Promise<BootstrapReport> {
-  const res = await fetchImpl('/api/bootstrap', {
+export async function runBootstrap(fetchImpl: typeof fetch = fetch, book: BookId = currentBook()): Promise<BootstrapReport> {
+  const res = await fetchImpl(withBook('/api/bootstrap', book), {
     method: 'POST',
     headers: { Accept: 'application/json' },
     credentials: 'same-origin',
@@ -288,15 +294,15 @@ export type ExpenseWindow = { from?: string; to?: string; reimbursement?: 'pendi
 /**
  * Loads the read model from the `expenses` function, optionally for a wider
  * or narrower date window than the default (Admin Mode's month view), or
- * for every pending Reimbursement.
+ * for every pending Reimbursement. `book` is the Book to read.
  */
-export async function getReadModel(fetchImpl: typeof fetch = fetch, window: ExpenseWindow = {}): Promise<ReadModel> {
+export async function getReadModel(fetchImpl: typeof fetch = fetch, window: ExpenseWindow = {}, book: BookId = currentBook()): Promise<ReadModel> {
   const query = new URLSearchParams()
   if (window.reimbursement) query.set('reimbursement', window.reimbursement)
   if (window.from) query.set('from', window.from)
   if (window.to) query.set('to', window.to)
   const qs = query.toString()
-  const res = await fetchImpl(qs ? `/api/expenses?${qs}` : '/api/expenses', {
+  const res = await fetchImpl(withBook(qs ? `/api/expenses?${qs}` : '/api/expenses', book), {
     method: 'GET',
     headers: { Accept: 'application/json' },
     credentials: 'same-origin',
@@ -313,12 +319,12 @@ export async function getReadModel(fetchImpl: typeof fetch = fetch, window: Expe
 }
 
 /**
- * Creates an Expense. The `id` is generated once on the device, so sending
+ * Creates an Expense in `book`. The `id` is generated once on the device, so sending
  * the same input again after a lost response is answered with the stored
  * row (200) instead of a second row.
  */
-export async function createExpense(input: CreateExpenseInput, fetchImpl: typeof fetch = fetch): Promise<CreateExpenseResult> {
-  const res = await fetchImpl('/api/expenses', {
+export async function createExpense(input: CreateExpenseInput, fetchImpl: typeof fetch = fetch, book: BookId = currentBook()): Promise<CreateExpenseResult> {
+  const res = await fetchImpl(withBook('/api/expenses', book), {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     credentials: 'same-origin',
@@ -336,11 +342,11 @@ export type UpdateExpenseInput = Pick<Expense, 'id'> &
   Partial<Pick<Expense, 'expenseDate' | 'paidBy' | 'amount' | 'category' | 'merchantNote' | 'paymentMethod' | 'reimbursementStatus' | 'receiptNumber'>>
 
 /**
- * Edits an Expense in place and returns it as stored (`updatedAt` stamped).
+ * Edits an Expense of `book` in place and returns it as stored (`updatedAt` stamped).
  * An Expense deleted meanwhile rejects with `EXPENSE_NOT_FOUND` (404).
  */
-export async function updateExpense(input: UpdateExpenseInput, fetchImpl: typeof fetch = fetch): Promise<Expense> {
-  const res = await fetchImpl('/api/expenses', {
+export async function updateExpense(input: UpdateExpenseInput, fetchImpl: typeof fetch = fetch, book: BookId = currentBook()): Promise<Expense> {
+  const res = await fetchImpl(withBook('/api/expenses', book), {
     method: 'PUT',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     credentials: 'same-origin',
@@ -350,12 +356,12 @@ export async function updateExpense(input: UpdateExpenseInput, fetchImpl: typeof
 }
 
 /**
- * Deletes an Expense (Soft Delete: the row stays in the Ledger marked
+ * Deletes an Expense of `book` (Soft Delete: the row stays in the Ledger marked
  * deleted) and returns it with `status: 'deleted'`. Deleting twice is
  * harmless; an unknown ID rejects with `EXPENSE_NOT_FOUND` (404).
  */
-export async function deleteExpense(id: string, fetchImpl: typeof fetch = fetch): Promise<Expense> {
-  const res = await fetchImpl(`/api/expenses?${new URLSearchParams({ id })}`, {
+export async function deleteExpense(id: string, fetchImpl: typeof fetch = fetch, book: BookId = currentBook()): Promise<Expense> {
+  const res = await fetchImpl(withBook(`/api/expenses?${new URLSearchParams({ id })}`, book), {
     method: 'DELETE',
     headers: { Accept: 'application/json' },
     credentials: 'same-origin',
