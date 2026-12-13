@@ -1,6 +1,7 @@
 /**
  * What this device remembers between loads: the last selected Member,
- * whether Bootstrap has run from here for each Book, the voice entry
+ * the last Book each Member used, whether Bootstrap has run from here for
+ * each Book, the voice entry
  * language, and whether the install steps were dismissed.
  *
  * Kept in the device database (Dexie, `settings` table) since ticket 09.
@@ -22,6 +23,8 @@ const SELECTED_MEMBER = 'fem.selectedMemberId'
 const BOOTSTRAPPED = 'fem.bootstrapped'
 /** Where `book`'s Bootstrapped marker is kept: one key per Book. */
 const bootstrappedKey = (book: BookId) => (book === FAMILY_BOOK ? BOOTSTRAPPED : `${BOOTSTRAPPED}:${book}`)
+/** Where the last Book a Member used on this phone is kept: one key per Member. */
+const lastBookKey = (memberId: string) => `fem.lastBook:${memberId}`
 const SPEECH_LANGUAGE = 'fem.speechLanguage'
 const PERSIST_REQUESTED = 'fem.persistRequested'
 const INSTALL_HINT_DISMISSED = 'fem.installHintDismissed'
@@ -180,6 +183,15 @@ export function markBootstrapped(store: DeviceStore | null = defaultStore(), boo
 /** Forces Bootstrap of `book` to run again next load (e.g. after LEDGER_NOT_FOUND). */
 export function forgetBootstrapped(store: DeviceStore | null = defaultStore(), book: BookId = currentBook()): void {
   write(store, bootstrappedKey(book), null)
+}
+
+/** The last Book `memberId` used on this device, or null when they have no history here. */
+export function lastBookOf(memberId: string, store: DeviceStore | null = defaultStore()): BookId | null {
+  return read(store, lastBookKey(memberId))
+}
+
+export function rememberLastBook(memberId: string, book: BookId, store: DeviceStore | null = defaultStore()): void {
+  write(store, lastBookKey(memberId), book)
 }
 
 /** The languages voice entry recognises (spec: "Voice"). */
