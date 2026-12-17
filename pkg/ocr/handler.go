@@ -3,6 +3,7 @@ package ocr
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/nayan9229/ExpenseManager/pkg/deps"
@@ -136,7 +137,14 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 	categories := ledger.CategoryNames(ledger.ParseCategories(snap.Rows[ledger.Categories]))
 
 	answer, err := s.OCR.Read(ctx, Receipt{Bytes: content, MIMEType: file.MIMEType, Categories: categories, Prompt: PromptFor(s.Kind)})
+	if errors.Is(err, ErrBusy) {
+		// Google's own words go to the log, never to the family's screen.
+		log.Printf("ocr: %v", err)
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "OCR_BUSY", "Receipt reading is busy right now; try again in a moment")
+		return
+	}
 	if err != nil {
+		log.Printf("ocr: %v", err)
 		httpjson.WriteError(w, http.StatusBadGateway, "GEMINI_ERROR", err.Error())
 		return
 	}
