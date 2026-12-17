@@ -163,8 +163,7 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
   const queueable = useRef(false)
   const isPdf = receiptKind(file) === 'pdf'
 
-  // Reads an attached Receipt with OCR: fills the untouched form, or offers
-  // the answer once the user has typed; Try again calls it once more.
+  /** Reads an attached Receipt with OCR: fills the untouched form, or offers the answer once the user has typed; Try again calls it once more. */
   const read = useCallback(
     async (receipt: AttachedReceipt) => {
       let reading: Reading

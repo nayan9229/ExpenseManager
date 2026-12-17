@@ -232,6 +232,7 @@ describe('ocrFailure', () => {
     const passing = [
       new ApiError(502, 'GEMINI_ERROR', 'gemini: 500 Internal error'),
       new ApiError(422, 'OCR_INVALID', 'The receipt could not be read: missing taxAmount'),
+      new ApiError(422, 'OCR_BLOCKED', 'Gemini did not finish reading this receipt (MAX_TOKENS)'),
       new ApiError(504, 'GATEWAY_TIMEOUT', 'timed out'),
       new TypeError('Failed to fetch'),
     ]
@@ -242,11 +243,13 @@ describe('ocrFailure', () => {
 
   test('a failure that reading again cannot change offers no Try again', () => {
     const lasting = [
-      new ApiError(422, 'OCR_BLOCKED', 'Gemini refused to read this receipt (SAFETY)'),
       new ApiError(413, 'FILE_TOO_LARGE', 'The Receipt is over 20 MB, too big to read'),
       new ApiError(422, 'UNSUPPORTED_TYPE', 'Only photos and PDFs can be read'),
       new ApiError(422, 'RECEIPT_NOT_IN_STORE', 'The Receipt is not in the Receipt Store; scan it again'),
-      new ApiError(503, 'GOOGLE_DISCONNECTED', 'The Google Connection has expired'),
+      new ApiError(502, 'GOOGLE_DISCONNECTED', 'The Google Connection has expired'),
+      new ApiError(404, 'LEDGER_NOT_FOUND', 'The Ledger is missing; run Bootstrap'),
+      new ApiError(400, 'BAD_REQUEST', 'The body must be JSON with fileId'),
+      new ApiError(401, 'NOT_PAIRED', 'This device is not paired with the Household'),
     ]
     for (const err of lasting) {
       expect(ocrFailure(err)).toEqual({ notice: fill, canRetry: false })

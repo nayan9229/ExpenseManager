@@ -144,6 +144,7 @@ func (s Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		log.Printf("ocr: %v", err)
 		httpjson.WriteError(w, http.StatusBadGateway, "GEMINI_ERROR", err.Error())
 		return
 	}

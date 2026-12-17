@@ -22,9 +22,10 @@ const DefaultModel = "gemini-3.5-flash-lite"
 // Endpoint is the Gemini API's REST root (research answer 2).
 const Endpoint = "https://generativelanguage.googleapis.com"
 
-// Timeout bounds one generateContent call; OCR takes 10 to 30 s and the
-// function's maxDuration is 60 s (vercel.json), so the phone always gets a
-// JSON answer rather than a platform timeout.
+// Timeout bounds the model's part of a reading, the one more try for a busy
+// model included; OCR takes 10 to 30 s and the function's maxDuration is
+// 60 s (vercel.json), so the phone gets a JSON answer rather than a
+// platform timeout as long as finding and downloading the Receipt is quick.
 const Timeout = 50 * time.Second
 
 // Config is the Gemini configuration.
@@ -122,7 +123,8 @@ type apiError struct {
 
 // Read implements OCR. A busy model (503 or 429) is asked once more after
 // retryWait; still busy, the error wraps ErrBusy. Both tries share one
-// Timeout, so a retry never runs the function past its limit.
+// Timeout: when the second runs out of it, the error is a timeout, which
+// the phone also offers to try again.
 func (g *Gemini) Read(ctx context.Context, r Receipt) (Answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()

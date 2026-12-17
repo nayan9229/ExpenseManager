@@ -34,10 +34,17 @@ func geminiStandIn(t *testing.T, status int, body string) (*Gemini, *recorded) {
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, body)
 	}))
+	return geminiAt(t, srv), got
+}
+
+// geminiAt is the adapter pointed at a stand-in server, waiting only a
+// millisecond before asking a busy model once more.
+func geminiAt(t *testing.T, srv *httptest.Server) *Gemini {
+	t.Helper()
 	t.Cleanup(srv.Close)
 	g := NewGemini(Config{APIKey: testKey, Model: "gemini-3.5-flash-lite"})
 	g.endpoint, g.http, g.retryWait = srv.URL, srv.Client(), time.Millisecond
-	return g, got
+	return g
 }
 
 // okResponse has the shape of the generateContent answers in the
@@ -252,34 +259,32 @@ func roundTrip(v any) any {
 	return out
 }
 
-// geminiAnswering answers each call with the next status and body in turn,
+// geminiAnswering answers each call with the next reply in turn,
 // repeating the last, and counts the calls.
-func geminiAnswering(t *testing.T, answers ...answer) (*Gemini, *int) {
+func geminiAnswering(t *testing.T, replies ...reply) (*Gemini, *int) {
 	t.Helper()
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a := answers[min(calls, len(answers)-1)]
+		a := replies[min(calls, len(replies)-1)]
 		calls++
 		w.Header().Set("Content-Type", "application/json; charset=UTF-8")
 		w.WriteHeader(a.status)
 		_, _ = io.WriteString(w, a.body)
 	}))
-	t.Cleanup(srv.Close)
-	g := NewGemini(Config{APIKey: testKey, Model: "gemini-3.5-flash-lite"})
-	g.endpoint, g.http, g.retryWait = srv.URL, srv.Client(), time.Millisecond
-	return g, &calls
+	return geminiAt(t, srv), &calls
 }
 
 const busyBody = `{"error": {"code": 503, "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.", "status": "UNAVAILABLE"}}`
 
-type answer = struct {
+// reply is one HTTP answer from the stand-in Gemini.
+type reply struct {
 	status int
 	body   string
 }
 
 func TestABusyModelIsAskedOnceMoreAndItsAnswerUsed(t *testing.T) {
 	for _, status := range []int{http.StatusServiceUnavailable, http.StatusTooManyRequests} {
-		g, calls := geminiAnswering(t, answer{status, busyBody}, answer{http.StatusOK, okResponse})
+		g, calls := geminiAnswering(t, reply{status, busyBody}, reply{http.StatusOK, okResponse})
 
 		a, err := g.Read(t.Context(), Receipt{Bytes: []byte("x"), MIMEType: "image/jpeg"})
 
@@ -292,8 +297,8 @@ func TestABusyModelIsAskedOnceMoreAndItsAnswerUsed(t *testing.T) {
 	}
 }
 
-func TestAModelStillBusyAfterOneMoreTryIsErrBusy(t *testing.T) {
-	g, calls := geminiAnswering(t, answer{http.StatusServiceUnavailable, busyBody})
+func TestAModelStillBusyAfterOneMoreTryIsReportedAsBusy(t *testing.T) {
+	g, calls := geminiAnswering(t, reply{http.StatusServiceUnavailable, busyBody})
 
 	_, err := g.Read(t.Context(), Receipt{Bytes: []byte("x"), MIMEType: "image/jpeg"})
 
@@ -309,7 +314,7 @@ func TestAModelStillBusyAfterOneMoreTryIsErrBusy(t *testing.T) {
 }
 
 func TestOtherRefusalsAreNotRetriedAndNotBusy(t *testing.T) {
-	g, calls := geminiAnswering(t, answer{http.StatusBadRequest, `{"error": {"code": 400, "message": "Request contains an invalid argument.", "status": "INVALID_ARGUMENT"}}`})
+	g, calls := geminiAnswering(t, reply{http.StatusBadRequest, `{"error": {"code": 400, "message": "Request contains an invalid argument.", "status": "INVALID_ARGUMENT"}}`})
 
 	_, err := g.Read(t.Context(), Receipt{Bytes: []byte("x"), MIMEType: "image/jpeg"})
 

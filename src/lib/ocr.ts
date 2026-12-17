@@ -10,6 +10,7 @@ import { currentBook, withBook, type BookId } from './book'
 import { isGoogleDisconnected } from './googleConnection'
 import { addDays } from './istDate'
 import { MAX_AMOUNT } from './keypad'
+import { isTransient } from './offlineQueue'
 import { fitPayee, payeeKey } from './payee'
 import type { ExpenseDraft } from './quickExpense'
 
@@ -126,21 +127,31 @@ export function prefillFromOcr(
 /** Why OCR failed, in one line, and whether reading the Receipt again may help. */
 export type OcrFailure = { notice: string; canRetry: boolean }
 
-/** Failures that reading the same Receipt again cannot change. */
-const LASTING = new Set(['OCR_BLOCKED', 'FILE_TOO_LARGE', 'UNSUPPORTED_TYPE', 'RECEIPT_NOT_IN_STORE'])
+/** The line for a failed reading the person can do nothing about but fill in the form. */
+const FILL_IN_NOTICE = 'Could not read the receipt. Please fill in the details.'
+
+/**
+ * The model's own refusals: a reply that broke the schema or did not
+ * finish. Each new reading is a new answer, so reading again may help,
+ * though the server says 422 (which the Offline Queue, sending the same
+ * Expense again, rightly treats as lasting).
+ */
+const MODEL_REFUSALS = new Set(['OCR_INVALID', 'OCR_BLOCKED'])
 
 /**
  * What the Scan screen says when OCR failed; the form stays empty and the
  * Receipt stays attached. A busy model, no signal, or any other failure
- * that may pass can be read again. One that cannot (a blocked or oversized
- * Receipt, no Gemini key, a dead Google Connection only the Admin can mend)
- * offers no Try again.
+ * that may pass can be read again. One that cannot (a lasting refusal such
+ * as an oversized Receipt, no Gemini key, or a dead Google Connection only
+ * the Admin can mend) offers no Try again.
  */
 export function ocrFailure(err: unknown): OcrFailure {
-  const fill = 'Could not read the receipt. Please fill in the details.'
-  if (!(err instanceof ApiError)) return { notice: fill, canRetry: true }
-  if (err.code === 'OCR_BUSY') return { notice: 'Receipt reading is busy right now. Tap Try again, or fill in the details.', canRetry: true }
-  if (err.code === 'SERVER_MISCONFIGURED') return { notice: 'Receipt reading is not set up yet. Please fill in the details.', canRetry: false }
-  if (isGoogleDisconnected(err) || LASTING.has(err.code)) return { notice: fill, canRetry: false }
-  return { notice: fill, canRetry: true }
+  if (err instanceof ApiError && err.code === 'OCR_BUSY') {
+    return { notice: 'Receipt reading is busy right now. Tap Try again, or fill in the details.', canRetry: true }
+  }
+  if (err instanceof ApiError && err.code === 'SERVER_MISCONFIGURED') {
+    return { notice: 'Receipt reading is not set up yet. Please fill in the details.', canRetry: false }
+  }
+  const canRetry = !isGoogleDisconnected(err) && (isTransient(err) || (err instanceof ApiError && MODEL_REFUSALS.has(err.code)))
+  return { notice: FILL_IN_NOTICE, canRetry }
 }
