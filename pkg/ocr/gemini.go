@@ -22,9 +22,10 @@ const DefaultModel = "gemini-3.5-flash-lite"
 // Endpoint is the Gemini API's REST root (research answer 2).
 const Endpoint = "https://generativelanguage.googleapis.com"
 
-// Timeout bounds one generateContent call; OCR takes 10 to 30 s and the
-// function's maxDuration is 60 s (vercel.json), so the phone always gets a
-// JSON answer rather than a platform timeout.
+// Timeout bounds the model's part of a reading, the one more try for a busy
+// model included; OCR takes 10 to 30 s and the function's maxDuration is
+// 60 s (vercel.json), so the phone gets a JSON answer rather than a
+// platform timeout as long as finding and downloading the Receipt is quick.
 const Timeout = 50 * time.Second
 
 // Config is the Gemini configuration.
@@ -45,17 +46,26 @@ func ConfigFromEnv() (Config, error) {
 	return cfg, nil
 }
 
+// RetryWait is how long a busy model is given before it is asked once more:
+// most demand spikes pass within a second or two.
+const RetryWait = 1500 * time.Millisecond
+
+// ErrBusy is a model that was still busy (503 or 429) when asked once more.
+// It passes: the Receipt can be read again later.
+var ErrBusy = errors.New("the model is busy")
+
 // Gemini is the production OCR: `models.generateContent` over plain REST,
 // no SDK.
 type Gemini struct {
-	cfg      Config
-	endpoint string
-	http     *http.Client
+	cfg       Config
+	endpoint  string
+	http      *http.Client
+	retryWait time.Duration
 }
 
 // NewGemini returns the REST adapter.
 func NewGemini(cfg Config) *Gemini {
-	return &Gemini{cfg: cfg, endpoint: Endpoint, http: &http.Client{Timeout: Timeout}}
+	return &Gemini{cfg: cfg, endpoint: Endpoint, http: &http.Client{Timeout: Timeout}, retryWait: RetryWait}
 }
 
 // request is the generateContent body. The schema goes in
@@ -111,8 +121,27 @@ type apiError struct {
 	} `json:"error"`
 }
 
-// Read implements OCR.
+// Read implements OCR. A busy model (503 or 429) is asked once more after
+// retryWait; still busy, the error wraps ErrBusy. Both tries share one
+// Timeout: when the second runs out of it, the error is a timeout, which
+// the phone also offers to try again.
 func (g *Gemini) Read(ctx context.Context, r Receipt) (Answer, error) {
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	a, err := g.read(ctx, r)
+	if !errors.Is(err, ErrBusy) {
+		return a, err
+	}
+	select {
+	case <-ctx.Done():
+		return a, err
+	case <-time.After(g.retryWait):
+	}
+	return g.read(ctx, r)
+}
+
+// read is one generateContent call.
+func (g *Gemini) read(ctx context.Context, r Receipt) (Answer, error) {
 	file := part{InlineData: &inlineData{MIMEType: r.MIMEType, Data: base64.StdEncoding.EncodeToString(r.Bytes)}}
 	prompt := part{Text: r.Prompt}
 	if r.Prompt == "" {
@@ -157,6 +186,9 @@ func (g *Gemini) Read(ctx context.Context, r Receipt) (Answer, error) {
 		}
 		if len(msg) > 300 {
 			msg = msg[:300]
+		}
+		if res.StatusCode == http.StatusServiceUnavailable || res.StatusCode == http.StatusTooManyRequests {
+			return Answer{}, fmt.Errorf("gemini %s: %s: %s: %w", g.cfg.Model, res.Status, msg, ErrBusy)
 		}
 		return Answer{}, fmt.Errorf("gemini %s: %s: %s", g.cfg.Model, res.Status, msg)
 	}

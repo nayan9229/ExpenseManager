@@ -95,7 +95,7 @@ The `Receipts/YYYY/MM-Month` folder tree in a Book's Google Drive folder.
 Capturing or picking a Receipt and running it through OCR.
 
 **OCR**:
-Extracting structured fields (merchant, date, amount, category, payment method) from a Receipt via the Gemini API.
+Extracting structured fields (merchant, date, amount, category, payment method) from a Receipt via the Gemini API. A Receipt whose OCR failed for a passing reason stays attached and can be read again.
 _Avoid_: AI parse, extraction, recognition
 
 ### Data
