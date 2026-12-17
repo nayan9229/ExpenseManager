@@ -7,7 +7,7 @@ import { Notice, Page, PageHeader, Spinner } from '../components/ui'
 import { ApiError, duplicateReceiptOf, type Expense, type Member, type ReadModel } from '../lib/api'
 import { RECEIPT_WAITS_FOR_RECONNECT, isGoogleDisconnected } from '../lib/googleConnection'
 import { dayLabel, istToday } from '../lib/istDate'
-import { ocrFailureNotice, prefillFromOcr, readReceipt, type Highlight } from '../lib/ocr'
+import { ocrFailure, prefillFromOcr, readReceipt, type Highlight } from '../lib/ocr'
 import { newDraft, newExpenseId, toCreateInput, visibleCategories, type ExpenseDraft } from '../lib/quickExpense'
 import { usePayeeForm } from '../lib/payeeSuggestions'
 import { saveExpense } from '../lib/readModel'
@@ -114,7 +114,8 @@ type Reading =
   | { kind: 'filled'; unsure: boolean }
   /** Read after the user started typing: offered, not applied. */
   | { kind: 'offered'; draft: ExpenseDraft; highlight: Highlight }
-  | { kind: 'failed'; notice: string }
+  /** `canRetry`: the failure may pass, so the attached Receipt can be read again. */
+  | { kind: 'failed'; notice: string; canRetry: boolean }
 
 type Stage =
   | { kind: 'preparing' }
@@ -162,6 +163,34 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
   const queueable = useRef(false)
   const isPdf = receiptKind(file) === 'pdf'
 
+  // Reads an attached Receipt with OCR: fills the untouched form, or offers
+  // the answer once the user has typed; Try again calls it once more.
+  const read = useCallback(
+    async (receipt: AttachedReceipt) => {
+      let reading: Reading
+      try {
+        const result = await readReceipt(receipt.fileId, fetch, book)
+        const { draft, highlight } = prefillFromOcr(result, initial, visibleCategories(categories, role), today, kind)
+        if (edited.current) {
+          reading = { kind: 'offered', draft, highlight }
+        } else {
+          setForm((f) => ({ key: f.key + 1, initial: draft, highlight }))
+          reading = { kind: 'filled', unsure: Object.keys(highlight).length > 0 }
+        }
+      } catch (err) {
+        reading = { kind: 'failed', ...ocrFailure(err) }
+      }
+      setStage((s) => (s.kind === 'attached' && s.receipt === receipt ? { ...s, reading } : s))
+    },
+    [initial, categories, role, today, book, kind],
+  )
+
+  /** Try again after a reading that may pass: the same uploaded Receipt, nothing sent twice. */
+  function readAgain(receipt: AttachedReceipt) {
+    setStage((s) => (s.kind === 'attached' && s.receipt === receipt ? { ...s, reading: { kind: 'reading' } } : s))
+    void read(receipt)
+  }
+
   const run = useCallback((): Promise<AttachedReceipt | null> => {
     const attempt = (async () => {
       try {
@@ -196,23 +225,7 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
     pending.current = attempt
     return attempt
 
-    async function read(receipt: AttachedReceipt) {
-      let reading: Reading
-      try {
-        const result = await readReceipt(receipt.fileId, fetch, book)
-        const { draft, highlight } = prefillFromOcr(result, initial, visibleCategories(categories, role), today, kind)
-        if (edited.current) {
-          reading = { kind: 'offered', draft, highlight }
-        } else {
-          setForm((f) => ({ key: f.key + 1, initial: draft, highlight }))
-          reading = { kind: 'filled', unsure: Object.keys(highlight).length > 0 }
-        }
-      } catch (err) {
-        reading = { kind: 'failed', notice: ocrFailureNotice(err) }
-      }
-      setStage((s) => (s.kind === 'attached' && s.receipt === receipt ? { ...s, reading } : s))
-    }
-  }, [file, id, initial, categories, role, today, book, kind])
+  }, [file, id, initial, book, read])
 
   useEffect(() => {
     // Once per picked file, StrictMode's second effect run included.
@@ -329,7 +342,7 @@ function ReceiptExpense({ file, member, model, onSaved, onCancel, onUnpaired }: 
         )}
         {stage.kind === 'attached' && (
           <div className="border-t border-sand pt-4">
-            <ReadingText reading={stage.reading} onUse={applyOffer} />
+            <ReadingText reading={stage.reading} onUse={applyOffer} onRetry={() => readAgain(stage.receipt)} />
           </div>
         )}
         {stage.kind === 'failed' && (
@@ -427,7 +440,16 @@ function StageText({ stage, isPdf }: { stage: Stage; isPdf: boolean }) {
 }
 
 /** The OCR line under "Receipt attached". */
-function ReadingText({ reading, onUse }: { reading: Reading; onUse: (offer: { draft: ExpenseDraft; highlight: Highlight }) => void }) {
+function ReadingText({
+  reading,
+  onUse,
+  onRetry,
+}: {
+  reading: Reading
+  onUse: (offer: { draft: ExpenseDraft; highlight: Highlight }) => void
+  /** Reads the attached Receipt again, after a failure that may pass. */
+  onRetry: () => void
+}) {
   const line = 'flex items-start gap-3 text-lg leading-snug'
   const icon = 'mt-0.5 size-6 shrink-0 text-ink-soft'
   switch (reading.kind) {
@@ -459,10 +481,17 @@ function ReadingText({ reading, onUse }: { reading: Reading; onUse: (offer: { dr
       )
     case 'failed':
       return (
-        <p role="status" className={line}>
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-terracotta-ink" strokeWidth={2.25} />
-          {reading.notice}
-        </p>
+        <div className="flex flex-col gap-3">
+          <p role="status" className={line}>
+            <CircleAlert aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-terracotta-ink" strokeWidth={2.25} />
+            {reading.notice}
+          </p>
+          {reading.canRetry && (
+            <Button icon={RotateCw} variant="secondary" onClick={onRetry} className="w-full">
+              Try again
+            </Button>
+          )}
+        </div>
       )
   }
 }

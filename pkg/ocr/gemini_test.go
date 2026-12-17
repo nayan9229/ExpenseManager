@@ -3,12 +3,14 @@ package ocr
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testKey = "AIzaSy-test-key-not-real"
@@ -34,7 +36,7 @@ func geminiStandIn(t *testing.T, status int, body string) (*Gemini, *recorded) {
 	}))
 	t.Cleanup(srv.Close)
 	g := NewGemini(Config{APIKey: testKey, Model: "gemini-3.5-flash-lite"})
-	g.endpoint, g.http = srv.URL, srv.Client()
+	g.endpoint, g.http, g.retryWait = srv.URL, srv.Client(), time.Millisecond
 	return g, got
 }
 
@@ -248,4 +250,73 @@ func roundTrip(v any) any {
 	var out any
 	_ = json.Unmarshal(raw, &out)
 	return out
+}
+
+// geminiAnswering answers each call with the next status and body in turn,
+// repeating the last, and counts the calls.
+func geminiAnswering(t *testing.T, answers ...answer) (*Gemini, *int) {
+	t.Helper()
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a := answers[min(calls, len(answers)-1)]
+		calls++
+		w.Header().Set("Content-Type", "application/json; charset=UTF-8")
+		w.WriteHeader(a.status)
+		_, _ = io.WriteString(w, a.body)
+	}))
+	t.Cleanup(srv.Close)
+	g := NewGemini(Config{APIKey: testKey, Model: "gemini-3.5-flash-lite"})
+	g.endpoint, g.http, g.retryWait = srv.URL, srv.Client(), time.Millisecond
+	return g, &calls
+}
+
+const busyBody = `{"error": {"code": 503, "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.", "status": "UNAVAILABLE"}}`
+
+type answer = struct {
+	status int
+	body   string
+}
+
+func TestABusyModelIsAskedOnceMoreAndItsAnswerUsed(t *testing.T) {
+	for _, status := range []int{http.StatusServiceUnavailable, http.StatusTooManyRequests} {
+		g, calls := geminiAnswering(t, answer{status, busyBody}, answer{http.StatusOK, okResponse})
+
+		a, err := g.Read(t.Context(), Receipt{Bytes: []byte("x"), MIMEType: "image/jpeg"})
+
+		if err != nil || !strings.Contains(a.Text, "Apollo Pharmacy") {
+			t.Fatalf("status %d then 200: answer = %+v err = %v, want the second answer", status, a, err)
+		}
+		if *calls != 2 {
+			t.Errorf("status %d then 200: %d calls, want 2", status, *calls)
+		}
+	}
+}
+
+func TestAModelStillBusyAfterOneMoreTryIsErrBusy(t *testing.T) {
+	g, calls := geminiAnswering(t, answer{http.StatusServiceUnavailable, busyBody})
+
+	_, err := g.Read(t.Context(), Receipt{Bytes: []byte("x"), MIMEType: "image/jpeg"})
+
+	if !errors.Is(err, ErrBusy) {
+		t.Fatalf("err = %v, want ErrBusy", err)
+	}
+	if !strings.Contains(err.Error(), "high demand") {
+		t.Errorf("err = %v, want Google's message kept for the log", err)
+	}
+	if *calls != 2 {
+		t.Errorf("%d calls, want 2: one more try, no more", *calls)
+	}
+}
+
+func TestOtherRefusalsAreNotRetriedAndNotBusy(t *testing.T) {
+	g, calls := geminiAnswering(t, answer{http.StatusBadRequest, `{"error": {"code": 400, "message": "Request contains an invalid argument.", "status": "INVALID_ARGUMENT"}}`})
+
+	_, err := g.Read(t.Context(), Receipt{Bytes: []byte("x"), MIMEType: "image/jpeg"})
+
+	if err == nil || errors.Is(err, ErrBusy) {
+		t.Fatalf("err = %v, want an error that is not ErrBusy", err)
+	}
+	if *calls != 1 {
+		t.Errorf("%d calls, want 1", *calls)
+	}
 }

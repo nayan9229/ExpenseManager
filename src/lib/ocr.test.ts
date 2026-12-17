@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { ApiError, type Category, type Member } from './api'
-import { LOW_CONFIDENCE, ocrFailureNotice, prefillFromOcr, readReceipt, type OcrResult } from './ocr'
+import { LOW_CONFIDENCE, ocrFailure, prefillFromOcr, readReceipt, type OcrResult } from './ocr'
 import { newDraft } from './quickExpense'
 
 const today = '2026-10-31'
@@ -218,21 +218,45 @@ describe('readReceipt', () => {
   })
 })
 
-describe('ocrFailureNotice', () => {
-  test('is one line that says the form is the user’s to fill', () => {
-    const notices = [
-      ocrFailureNotice(new ApiError(422, 'OCR_INVALID', 'The receipt could not be read: missing taxAmount')),
-      ocrFailureNotice(new ApiError(502, 'GEMINI_ERROR', 'gemini: 429')),
-      ocrFailureNotice(new TypeError('Failed to fetch')),
+describe('ocrFailure', () => {
+  const fill = 'Could not read the receipt. Please fill in the details.'
+
+  test('a model still busy says so, and the Receipt can be read again', () => {
+    expect(ocrFailure(new ApiError(503, 'OCR_BUSY', 'Receipt reading is busy right now; try again in a moment'))).toEqual({
+      notice: 'Receipt reading is busy right now. Tap Try again, or fill in the details.',
+      canRetry: true,
+    })
+  })
+
+  test('a failure that may pass is the one line, and the Receipt can be read again', () => {
+    const passing = [
+      new ApiError(502, 'GEMINI_ERROR', 'gemini: 500 Internal error'),
+      new ApiError(422, 'OCR_INVALID', 'The receipt could not be read: missing taxAmount'),
+      new ApiError(504, 'GATEWAY_TIMEOUT', 'timed out'),
+      new TypeError('Failed to fetch'),
     ]
-    for (const n of notices) {
-      expect(n).toBe('Could not read the receipt. Please fill in the details.')
+    for (const err of passing) {
+      expect(ocrFailure(err)).toEqual({ notice: fill, canRetry: true })
     }
   })
 
-  test('says so when the server has no Gemini key yet', () => {
-    expect(ocrFailureNotice(new ApiError(500, 'SERVER_MISCONFIGURED', 'GEMINI_API_KEY is not set'))).toBe(
-      'Receipt reading is not set up yet. Please fill in the details.',
-    )
+  test('a failure that reading again cannot change offers no Try again', () => {
+    const lasting = [
+      new ApiError(422, 'OCR_BLOCKED', 'Gemini refused to read this receipt (SAFETY)'),
+      new ApiError(413, 'FILE_TOO_LARGE', 'The Receipt is over 20 MB, too big to read'),
+      new ApiError(422, 'UNSUPPORTED_TYPE', 'Only photos and PDFs can be read'),
+      new ApiError(422, 'RECEIPT_NOT_IN_STORE', 'The Receipt is not in the Receipt Store; scan it again'),
+      new ApiError(503, 'GOOGLE_DISCONNECTED', 'The Google Connection has expired'),
+    ]
+    for (const err of lasting) {
+      expect(ocrFailure(err)).toEqual({ notice: fill, canRetry: false })
+    }
+  })
+
+  test('says so when the server has no Gemini key yet, with nothing to try again', () => {
+    expect(ocrFailure(new ApiError(500, 'SERVER_MISCONFIGURED', 'GEMINI_API_KEY is not set'))).toEqual({
+      notice: 'Receipt reading is not set up yet. Please fill in the details.',
+      canRetry: false,
+    })
   })
 })

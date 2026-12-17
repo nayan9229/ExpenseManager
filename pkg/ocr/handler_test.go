@@ -468,6 +468,20 @@ func TestFailuresUpstreamAre502(t *testing.T) {
 	})
 }
 
+func TestABusyModelIs503OCRBusyWithoutGooglesText(t *testing.T) {
+	f := newFixture(t)
+	f.model.Err = fmt.Errorf("gemini gemini-3.5-flash-lite: 503 Service Unavailable: This model is currently experiencing high demand: %w", ocr.ErrBusy)
+
+	a := f.read(t, f.receiptID)
+
+	if a.status != http.StatusServiceUnavailable || a.body["code"] != "OCR_BUSY" {
+		t.Fatalf("status = %d body = %s, want 503 OCR_BUSY", a.status, a.raw)
+	}
+	if strings.Contains(a.raw, "high demand") || strings.Contains(a.raw, "gemini") {
+		t.Errorf("body = %s, want none of Gemini's own text", a.raw)
+	}
+}
+
 func TestADeadGoogleConnectionIsReportedWithNothingFromGoogle(t *testing.T) {
 	// What the Receipt Store or the Ledger fails with in production: the
 	// Household's folder ID and Google's address wrapped around the

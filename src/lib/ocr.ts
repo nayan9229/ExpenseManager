@@ -7,6 +7,7 @@
  */
 import { ApiError, MAX_RECEIPT_NUMBER, normaliseReceiptNumber, readJson, type BookKind, type Category, type PaymentMethod } from './api'
 import { currentBook, withBook, type BookId } from './book'
+import { isGoogleDisconnected } from './googleConnection'
 import { addDays } from './istDate'
 import { MAX_AMOUNT } from './keypad'
 import { fitPayee, payeeKey } from './payee'
@@ -122,8 +123,24 @@ export function prefillFromOcr(
   return { draft, highlight }
 }
 
-/** The one line shown when OCR failed; the form stays empty and the Receipt stays attached. */
-export function ocrFailureNotice(err: unknown): string {
-  if (err instanceof ApiError && err.code === 'SERVER_MISCONFIGURED') return 'Receipt reading is not set up yet. Please fill in the details.'
-  return 'Could not read the receipt. Please fill in the details.'
+/** Why OCR failed, in one line, and whether reading the Receipt again may help. */
+export type OcrFailure = { notice: string; canRetry: boolean }
+
+/** Failures that reading the same Receipt again cannot change. */
+const LASTING = new Set(['OCR_BLOCKED', 'FILE_TOO_LARGE', 'UNSUPPORTED_TYPE', 'RECEIPT_NOT_IN_STORE'])
+
+/**
+ * What the Scan screen says when OCR failed; the form stays empty and the
+ * Receipt stays attached. A busy model, no signal, or any other failure
+ * that may pass can be read again. One that cannot (a blocked or oversized
+ * Receipt, no Gemini key, a dead Google Connection only the Admin can mend)
+ * offers no Try again.
+ */
+export function ocrFailure(err: unknown): OcrFailure {
+  const fill = 'Could not read the receipt. Please fill in the details.'
+  if (!(err instanceof ApiError)) return { notice: fill, canRetry: true }
+  if (err.code === 'OCR_BUSY') return { notice: 'Receipt reading is busy right now. Tap Try again, or fill in the details.', canRetry: true }
+  if (err.code === 'SERVER_MISCONFIGURED') return { notice: 'Receipt reading is not set up yet. Please fill in the details.', canRetry: false }
+  if (isGoogleDisconnected(err) || LASTING.has(err.code)) return { notice: fill, canRetry: false }
+  return { notice: fill, canRetry: true }
 }
